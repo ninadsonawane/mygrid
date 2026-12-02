@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mygrid</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2129;
+      --border: #2a3440;
+      --text: #e6edf3;
+      --muted: #8b98a5;
+      --accent: #4c9aff;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --bad: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    header {
+      padding: 16px 24px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 16px;
+    }
+    header h1 { font-size: 20px; margin: 0; }
+    header .badge { color: var(--muted); font-size: 12px; }
+    main { padding: 24px; max-width: 1200px; margin: 0 auto; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 20px; margin-bottom: 24px;
+    }
+    .card h2 { margin-top: 0; font-size: 16px; }
+    button {
+      background: var(--accent); color: #fff; border: none; border-radius: 6px;
+      padding: 8px 16px; font-size: 14px; cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary { background: #2a3440; }
+    label { font-size: 13px; color: var(--muted); display: block; margin: 10px 0 4px; }
+    select, input[type="number"], input[type="text"] {
+      background: #11161c; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px; font-size: 14px;
+    }
+    .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+    th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; }
+    td:first-child, th:first-child { text-align: left; }
+    tr:hover td { background: #141b23; }
+    .status { margin-top: 12px; font-size: 13px; color: var(--muted); }
+    .tbl-cap { margin-top: 18px; font-weight: 600; color: var(--text); font-size: 14px; }
+    .diagram-wrap { position: relative; }
+    #diagramTooltip {
+      display: none; position: absolute; z-index: 20; pointer-events: none;
+      background: #131a21; border: 1px solid var(--border); border-radius: 6px;
+      padding: 8px 10px; font-size: 12px; line-height: 1.6;
+      min-width: 170px; box-shadow: 0 4px 16px rgba(0,0,0,.5); white-space: pre;
+    }
+    #diagramTooltip .tt-title { font-weight: 700; color: var(--accent); margin-bottom: 2px; }
+    #diagramTooltip .tt-row { display: flex; justify-content: space-between; gap: 12px; }
+    #diagramTooltip .tt-row span:first-child { color: var(--muted); }
+    .error { color: var(--bad); }
+    .ok { color: var(--ok); }
+    .grid-list span { margin-right: 12px; display: inline-block; background: #11161c; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 13px; }
+    .hidden { display: none; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab { padding: 6px 14px; border-radius: 6px; background: #11161c; border: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+    .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>mygrid</h1>
+    <span class="badge">AC Power Flow &amp; AC OPF sandbox</span>
+  </header>
+  <main>
+    <!-- Upload -->
+    <div class="card">
+      <h2>1. Upload a grid</h2>
+      <div class="row">
+        <input type="file" id="gridFile" accept=".gridcal,.veragrid,.zip,.json" />
+        <button id="uploadBtn">Upload</button>
+        <button class="secondary" id="refreshBtn">Refresh stored grids</button>
+      </div>
+      <div class="status" id="uploadStatus"></div>
+      <div id="gridList" style="margin-top:12px;"></div>
+    </div>
+
+    <!-- Grid summary -->
+    <div class="card" id="summaryCard">
+      <h2>2. Grid summary</h2>
+      <div id="summaryContent" class="muted" style="color:var(--muted)">No grid selected.</div>
+    </div>
+
+    <!-- Grid diagram -->
+    <div class="card" id="diagramCard">
+      <h2>
+        3. One-line diagram
+        <span style="float:right">
+          <label style="display:inline;margin:0 6px 0 0">Layout</label>
+          <select id="layoutSelect" style="font-size:13px">
+            <option value="spring">Spring</option>
+            <option value="power_system">Power system</option>
+            <option value="circular">Circular</option>
+            <option value="kamada">Kamada-Kawai</option>
+            <option value="spectral">Spectral</option>
+          </select>
+        </span>
+      </h2>
+      <div class="diagram-wrap" id="diagramWrap">
+        <div id="diagramContent" class="muted" style="color:var(--muted)">Upload a grid to see the one-line diagram.</div>
+        <div id="diagramTooltip"></div>
+      </div>
+    </div>
+
+    <!-- Simulate -->
+    <div class="card">
+      <h2>4. Run a simulation</h2>
+      <div class="row">
+        <div>
+          <label>Grid</label>
+          <select id="gridSelect"><option value="">-- select grid --</option></select>
+        </div>
+        <div>
+          <label>Simulation</label>
+          <select id="simSelect">
+            <option value="power_flow">Power Flow (NR)</option>
+            <option value="ac_opf">AC Optimal Power Flow</option>
+          </select>
+        </div>
+        <button id="runBtn">Run</button>
+      </div>
+      <div class="status" id="runStatus"></div>
+      <div id="results" class="hidden">
+        <div class="tabs" id="resultTabs"></div>
+        <div id="resultTables"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || res.statusText);
+      return data;
+    }
+
+    async function refreshGrids() {
+      const data = await api("/api/grids");
+      const list = $("gridList");
+      const select = $("gridSelect");
+      list.innerHTML = "";
+      select.innerHTML = '<option value="">-- select grid --</option>';
+      data.grids.forEach((name) => {
+        const span = document.createElement("span");
+        span.textContent = name;
+        span.style.cursor = "pointer";
+        span.onclick = () => selectGrid(name);
+        list.appendChild(span);
+        const opt = document.createElement("option");
+        opt.value = name; opt.textContent = name;
+        select.appendChild(opt);
+      });
+    }
+
+    $("uploadBtn").onclick = async () => {
+      const file = $("gridFile").files[0];
+      if (!file) { $("uploadStatus").textContent = "Choose a file first."; return; }
+      const fd = new FormData();
+      fd.append("file", file);
+      $("uploadStatus").textContent = "Uploading...";
+      try {
+        const data = await api("/api/grids/upload", { method: "POST", body: fd });
+        $("uploadStatus").innerHTML = '<span class="ok">Uploaded OK.</span>';
+        await refreshGrids();
+        selectGrid(data.name);
+      } catch (e) {
+        $("uploadStatus").innerHTML = `<span class="error">${e.message}</span>`;
+      }
+    };
+
+    $("refreshBtn").onclick = async () => {
+      try { await refreshGrids(); } catch (e) { alert(e.message); }
+    };
+
+    async function selectGrid(name) {
+      $("gridSelect").value = name;
+      try {
+        const data = await api(`/api/grids/${encodeURIComponent(name)}`);
+        renderSummary(data.summary);
+      } catch (e) { $("summaryContent").textContent = "Error: " + e.message; }
+      await loadDiagram(name);
+    }
+
+    // ---- One-line diagram (SVG) ----
+    let currentLayout = null;      // last fetched topology+positions
+    let resultLookup = null;       // {buses, gens, loads, lines, transformers, acopf} from last sim
+
+    async function loadDiagram(name) {
+      const layout = $("layoutSelect").value;
+      try {
+        const data = await api(`/api/grids/${encodeURIComponent(name)}/layout?layout=${layout}`);
+        currentLayout = data.layout;
+        resultLookup = null;
+        renderDiagram();
+      } catch (e) {
+        $("diagramContent").textContent = "Error: " + e.message;
+      }
+    }
+
+    $("layoutSelect").onchange = () => {
+      const name = $("gridSelect").value;
+      if (name) loadDiagram(name);
+    };
+
+    // ---- build per-element lookup tables from simulation results ----
+    function buildResultLookup(results) {
+      const realArr = (v) => (v && typeof v === "object" && "real" in v) ? v.real : v;
+      const L = { buses: {}, gens: {}, loads: {}, lines: {}, transformers: {}, acopf: !!results.converged };
+
+      // buses: V, theta, P, Q (net injection from Sbus)
+      if (results.bus_names) {
+        results.bus_names.forEach((name, i) => {
+          let V = null, th = null;
+          if (results.voltage) {
+            V = Math.hypot(results.voltage.real[i], results.voltage.imag[i]);
+            th = Math.atan2(results.voltage.imag[i], results.voltage.real[i]) * 180 / Math.PI;
+          }
+          let P = null, Q = null;
+          if (results.Sbus) {
+            P = results.Sbus.real[i]; Q = results.Sbus.imag[i];
+          }
+          L.buses[name] = { V, th, P, Q };
+        });
+      }
+
+      // generators: P, Q (+ LMP from bus shadow prices for ACOPF)
+      const genNames = results.gen_names || results.generator_names;
+      const genP = results.gen_p || results.generator_power;
+      const genQ = results.gen_q || results.generator_reactive_power;
+      // map each gen name -> its bus, using the layout (which carries model-bus linkage)
+      const genBusMap = {};
+      if (currentLayout && currentLayout.generators) {
+        currentLayout.generators.forEach(g => { genBusMap[g.name] = g.bus; });
+      }
+      // map bus name -> index in results.bus_names
+      const busIdx = {};
+      if (results.bus_names) results.bus_names.forEach((n, i) => busIdx[n] = i);
+      if (genNames && genP) {
+        genNames.forEach((name, i) => {
+          let lmp = null;
+          if (L.acopf && results.bus_shadow_prices) {
+            const b = genBusMap[name];
+            const bi = b !== undefined ? busIdx[b] : undefined;
+            if (bi !== undefined && results.bus_shadow_prices[bi] !== undefined) {
+              lmp = results.bus_shadow_prices[bi];
+            }
+          }
+          L.gens[name] = {
+            P: genP[i], Q: genQ ? genQ[i] : null, lmp,
+          };
+        });
+      }
+
+      // loads: P, Q (ACOPF gives load_power; otherwise leave null -> shown from model)
+      if (results.load_names && results.load_power) {
+        results.load_names.forEach((name, i) => {
+          L.loads[name] = { P: results.load_power[i], Q: null };
+        });
+      }
+
+      // lines + transformers: Sf (from-end flow) indexed by branch name
+      if (results.branch_names && results.Sf) {
+        const SfR = realArr(results.Sf);
+        const SfI = results.Sf.imag;
+        results.branch_names.forEach((name, i) => {
+          L.lines[name] = {
+            P: SfR && SfR[i] !== undefined ? SfR[i] : null,
+            Q: SfI && SfI[i] !== undefined ? SfI[i] : null,
+          };
+        });
+      }
+      return L;
+    }
+
+    // ---- show a custom tooltip box at an SVG element ----
+    function bindTooltip(el, content) {
+      const tt = $("diagramTooltip");
+      el.addEventListener("mouseenter", (ev) => {
+        tt.innerHTML = content;
+        tt.style.display = "block";
+      });
+      el.addEventListener("mousemove", (ev) => {
+        const rect = $("diagramWrap").getBoundingClientRect();
+        let lx = ev.clientX - rect.left + 14;
+        let ly = ev.clientY - rect.top + 14;
+        if (lx + tt.offsetWidth > rect.width) lx = ev.clientX - rect.left - tt.offsetWidth - 14;
+        if (ly + tt.offsetHeight > rect.height) ly = ev.clientY - rect.top - tt.offsetHeight - 14;
+        tt.style.left = lx + "px";
+        tt.style.top = ly + "px";
+      });
+      el.addEventListener("mouseleave", () => { tt.style.display = "none"; });
+    }
+
+    function ttBox(title, rows) {
+      const r = rows.filter(x => x[1] !== null && x[1] !== undefined && !(typeof x[1] === "number" && isNaN(x[1])))
+        .map(x => `<div class="tt-row"><span>${x[0]}</span><span>${x[1]}</span></div>`).join("");
+      return `<div class="tt-title">${title}</div>${r}`;
+    }
+
+    function renderDiagram() {
+      const el = $("diagramContent");
+      if (!currentLayout || !currentLayout.positions) {
+        el.textContent = "No diagram data.";
+        return;
+      }
+      const L = currentLayout;
+      const RL = resultLookup;
+      el.innerHTML = "";
+      $("diagramTooltip").style.display = "none";
+
+      // translate bus positions (centered ~0,0, range ~±400) to SVG coords
+      const xs = Object.values(L.positions).map(p => p[0]);
+      const ys = Object.values(L.positions).map(p => p[1]);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const pad = 80;
+      const W = 900, H = 500;
+      const sx = (x) => pad + ((x - minX) / ((maxX - minX) || 1)) * (W - 2 * pad);
+      const sy = (y) => pad + ((y - minY) / ((maxY - minY) || 1)) * (H - 2 * pad);
+
+      const svgNS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(svgNS, "svg");
+      svg.setAttribute("width", W); svg.setAttribute("height", H);
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svg.style.background = "#0b1015";
+      svg.style.borderRadius = "8px";
+      svg.style.width = "100%";
+
+      const mid = (a, b) => ({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 });
+
+      // ---- draw line branches (straight lines) ----
+      L.edges.forEach((e) => {
+        const p1 = L.positions[e.from], p2 = L.positions[e.to];
+        const x1 = sx(p1[0]), y1 = sy(p1[1]);
+        const x2 = sx(p2[0]), y2 = sy(p2[1]);
+        const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("x1", x1); line.setAttribute("y1", y1);
+        line.setAttribute("x2", x2); line.setAttribute("y2", y2);
+        line.setAttribute("stroke", "#2f6fb2");
+        line.setAttribute("stroke-width", "2.5");
+        line.setAttribute("stroke-opacity", "0.8");
+        const flow = RL ? RL.lines[e.name] : null;
+        bindTooltip(line, ttBox("Line: " + e.name, [
+          ["From", e.from], ["To", e.to], ["Rate", e.rate + " MVA"],
+          ["P (MW)", flow ? flow.P.toFixed(3) + (flow.P < 0 ? " (out)" : " (in)") : "n/a"],
+          ["Q (MVAr)", flow ? flow.Q.toFixed(3) : "n/a"],
+        ]));
+        svg.appendChild(line);
+
+        const mx = mid(p1, p2), my = (y1 + y2) / 2;
+        const t = document.createElementNS(svgNS, "text");
+        t.setAttribute("x", sx(mx.x)); t.setAttribute("y", my - 6);
+        t.setAttribute("fill", "#5b7f9e"); t.setAttribute("font-size", "11");
+        t.setAttribute("text-anchor", "middle");
+        t.textContent = e.name;
+        svg.appendChild(t);
+      });
+
+      // ---- draw transformers (X symbol at midpoint) ----
+      (L.transformers || []).forEach((e) => {
+        const p1 = L.positions[e.from], p2 = L.positions[e.to];
+        const x1 = sx(p1[0]), y1 = sy(p1[1]);
+        const x2 = sx(p2[0]), y2 = sy(p2[1]);
+        const xm = (x1 + x2) / 2, ym = (y1 + y2) / 2;
+        // connection line
+        const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("x1", x1); line.setAttribute("y1", y1);
+        line.setAttribute("x2", x2); line.setAttribute("y2", y2);
+        line.setAttribute("stroke", "#b2732f"); line.setAttribute("stroke-width", "2");
+        line.setAttribute("stroke-opacity", "0.7");
+        svg.appendChild(line);
+        // X symbol
+        const xg = document.createElementNS(svgNS, "g");
+        const s = 12;
+        const xag = document.createElementNS(svgNS, "line");
+        xag.setAttribute("x1", xm - s); xag.setAttribute("y1", ym - s);
+        xag.setAttribute("x2", xm + s); xag.setAttribute("y2", ym + s);
+        xag.setAttribute("stroke", "#d29922"); xag.setAttribute("stroke-width", "4");
+        const xbg = document.createElementNS(svgNS, "line");
+        xbg.setAttribute("x1", xm - s); xbg.setAttribute("y1", ym + s);
+        xbg.setAttribute("x2", xm + s); xbg.setAttribute("y2", ym - s);
+        xbg.setAttribute("stroke", "#d29922"); xbg.setAttribute("stroke-width", "4");
+        xg.appendChild(xag); xg.appendChild(xbg);
+        const flow = RL ? RL.lines[e.name] : null;
+        bindTooltip(xg, ttBox("Transformer: " + e.name, [
+          ["From", e.from], ["To", e.to], ["Rate", e.rate + " MVA"],
+          ["HV (kV)", e.HV], ["LV (kV)", e.LV],
+          ["P (MW)", flow ? flow.P.toFixed(3) : "n/a"],
+          ["Q (MVAr)", flow ? flow.Q.toFixed(3) : "n/a"],
+        ]));
+        svg.appendChild(xg);
+        // label
+        const t = document.createElementNS(svgNS, "text");
+        t.setAttribute("x", xm); t.setAttribute("y", ym - 18);
+        t.setAttribute("fill", "#c9a45b"); t.setAttribute("font-size", "11");
+        t.setAttribute("text-anchor", "middle");
+        t.textContent = e.name;
+        svg.appendChild(t);
+      });
+
+      // gen/load by bus
+      const genByBus = {}, loadByBus = {};
+      L.generators.forEach(g => (genByBus[g.bus] = genByBus[g.bus] || []).push(g));
+      L.loads.forEach(l => (loadByBus[l.bus] = loadByBus[l.bus] || []).push(l));
+
+      // ---- draw buses as SQUARES ----
+      L.bus_names.forEach((name) => {
+        const x = sx(L.positions[name][0]), y = sy(L.positions[name][1]);
+        const bd = RL ? RL.buses[name] : null;
+        const v = bd && bd.V !== null ? bd.V : null;
+        const col = v === null ? "#4c9aff"
+                  : (v < 0.95 || v > 1.05) ? "#f85149" : "#3fb950";
+        const g = document.createElementNS(svgNS, "g");
+        const sq = document.createElementNS(svgNS, "rect");
+        sq.setAttribute("x", x - 14); sq.setAttribute("y", y - 14);
+        sq.setAttribute("width", "28"); sq.setAttribute("height", "28");
+        sq.setAttribute("fill", col); sq.setAttribute("fill-opacity", "0.25");
+        sq.setAttribute("stroke", col); sq.setAttribute("stroke-width", "3");
+        const rows = [["V (pu)", v !== null ? v.toFixed(4) : "n/a"],
+                      ["θ (deg)", bd && bd.th !== null ? bd.th.toFixed(3) : "n/a"],
+                      ["P (MW)", bd && bd.P !== null ? bd.P.toFixed(3) : "n/a"],
+                      ["Q (MVAr)", bd && bd.Q !== null ? bd.Q.toFixed(3) : "n/a"]];
+        if (genByBus[name] && genByBus[name].length) rows.push(["Gens", genByBus[name].map(gd => gd.name).join(", ")]);
+        if (loadByBus[name] && loadByBus[name].length) rows.push(["Loads", loadByBus[name].map(ld => ld.name).join(", ")]);
+        bindTooltip(sq, ttBox("Bus: " + name, rows));
+        g.appendChild(sq);
+
+        // generators -> CIRCLES at bus
+        (genByBus[name] || []).forEach((gd, gi) => {
+          const gx = x + 22, gy = y - 16 + gi * 30;
+          const circ = document.createElementNS(svgNS, "circle");
+          circ.setAttribute("cx", gx); circ.setAttribute("cy", gy); circ.setAttribute("r", "11");
+          circ.setAttribute("fill", "#3fb950"); circ.setAttribute("fill-opacity", "0.9");
+          circ.setAttribute("stroke", "#d7ffd0");
+          const gp = RL ? RL.gens[gd.name] : null;
+          const lmp = RL ? RL.gens[gd.name] && RL.gens[gd.name].lmp : null;
+          bindTooltip(circ, ttBox("Gen: " + gd.name, [
+            ["Bus", gd.bus],
+            ["P (MW)", gp ? gp.P.toFixed(3) : "n/a"],
+            ["Q (MVAr)", gp && gp.Q != null ? gp.Q.toFixed(3) : "n/a"],
+            ["LMP ($/MWh)", lmp != null ? lmp.toFixed(3) : "NA"],
+            ["Pmax", gd.Pmax], ["Cost ($/MWh)", gd.Cost],
+          ]));
+          g.appendChild(circ);
+        });
+
+        // loads -> TRIANGLES at bus
+        (loadByBus[name] || []).forEach((ld, li) => {
+          const lx = x - 22, ly = y - 16 + li * 30;
+          const tri = document.createElementNS(svgNS, "polygon");
+          const s2 = 11;
+          tri.setAttribute("points",
+            `${lx},${ly - s2} ${lx - s2},${ly + s2 - 5} ${lx + s2},${ly + s2 - 5}`);
+          tri.setAttribute("fill", "#f0883e"); tri.setAttribute("fill-opacity", "0.9");
+          tri.setAttribute("stroke", "#ffd0a3");
+          const lp = RL ? RL.loads[ld.name] : null;
+          bindTooltip(tri, ttBox("Load: " + ld.name, [
+            ["Bus", ld.bus],
+            ["P (MW)", lp ? lp.P.toFixed(3) : "n/a"],
+            ["Q (MVAr)", ld.Q != null ? ld.Q.toFixed(3) : "n/a"],
+          ]));
+          g.appendChild(tri);
+        });
+
+        // bus label
+        const t = document.createElementNS(svgNS, "text");
+        t.setAttribute("x", x); t.setAttribute("y", y + 34);
+        t.setAttribute("fill", "#c9d6e3"); t.setAttribute("font-size", "12");
+        t.setAttribute("text-anchor", "middle");
+        t.textContent = name;
+        g.appendChild(t);
+        svg.appendChild(g);
+      });
+
+      // legend
+      const legend = document.createElementNS(svgNS, "g");
+      const items = [
+        ["#4c9aff", "Bus (V no result)"],
+        ["#3fb950", "Bus V in 0.95–1.05 pu"],
+        ["#f85149", "Bus V out of range"],
+        ["#3fb950", "Generator"],
+        ["#f0883e", "Load"],
+        ["#d29922", "Transformer"],
+      ];
+      items.forEach((item, i) => {
+        const yy = H - 24 - i * 18;
+        const color = item[0];
+        let shape;
+        if (item[1].startsWith("Bus (V")) {
+          shape = document.createElementNS(svgNS, "rect");
+          shape.setAttribute("x", 8); shape.setAttribute("y", yy - 6);
+          shape.setAttribute("width", "12"); shape.setAttribute("height", "12");
+        } else {
+          shape = document.createElementNS(svgNS, "circle");
+          shape.setAttribute("cx", 14); shape.setAttribute("cy", yy); shape.setAttribute("r", "5");
+        }
+        shape.setAttribute("fill", color);
+        const tx = document.createElementNS(svgNS, "text");
+        tx.setAttribute("x", 26); tx.setAttribute("y", yy + 4);
+        tx.setAttribute("fill", "#8b98a5"); tx.setAttribute("font-size", "11");
+        tx.textContent = item[1];
+        legend.appendChild(shape); legend.appendChild(tx);
+      });
+      svg.appendChild(legend);
+
+      el.appendChild(svg);
+    }
+
+    function renderSummary(s) {
+      const el = $("summaryContent");
+      const head = `
+        <div style="color:var(--text)">
+          <b>${s.name}</b> &mdash; Sbase ${s.Sbase_MVA} MVA
+          &nbsp;|&nbsp; ${s.n_buses} buses &nbsp;|&nbsp; ${s.n_lines} lines
+          &nbsp;|&nbsp; ${s.n_loads} loads &nbsp;|&nbsp; ${s.n_generators} gens
+          &nbsp;|&nbsp; ${s.n_shunts} shunts &nbsp;|&nbsp; ${s.n_transformers} transformers
+        </div>`;
+
+      const busTbl = `
+        <div class="tbl-cap">Buses</div>
+        <table>
+          <thead><tr><th>Bus</th><th>Vnom (kV)</th><th>Vset (pu)</th></tr></thead>
+          <tbody>${s.buses.map(b => `<tr><td>${b.name}</td><td>${b.Vnom_kV}</td><td>${b.Vset_pu ?? ""}</td></tr>`).join("")}</tbody>
+        </table>`;
+
+      const loadTbl = `
+        <div class="tbl-cap">Loads</div>
+        <table>
+          <thead><tr><th>Load</th><th>Bus</th><th>P (MW)</th><th>Q (MVAr)</th></tr></thead>
+          <tbody>${s.loads.map(l => `<tr><td>${l.name}</td><td>${l.bus}</td><td>${l.P_MW}</td><td>${l.Q_MVAr}</td></tr>`).join("")}</tbody>
+        </table>`;
+
+      const genTbl = `
+        <div class="tbl-cap">Generators</div>
+        <table>
+          <thead><tr><th>Gen</th><th>Bus</th><th>P (MW)</th><th>Q (MVAr)</th><th>Pmin</th><th>Pmax</th><th>Qmin</th><th>Qmax</th><th>Cost ($/MWh)</th></tr></thead>
+          <tbody>${s.generators.map(g => `<tr><td>${g.name}</td><td>${g.bus}</td><td>${g.P_MW}</td><td>${g.Q_MVAr}</td><td>${g.Pmin}</td><td>${g.Pmax}</td><td>${g.Qmin}</td><td>${g.Qmax}</td><td>${g.Cost}</td></tr>`).join("")}</tbody>
+        </table>`;
+
+      const lineTbl = `
+        <div class="tbl-cap">Lines</div>
+        <table>
+          <thead><tr><th>Line</th><th>From</th><th>To</th><th>Rate (MVA)</th><th>R (pu)</th><th>X (pu)</th></tr></thead>
+          <tbody>${s.lines.map(l => `<tr><td>${l.name}</td><td>${l.from_bus}</td><td>${l.to_bus}</td><td>${l.rate_MVA}</td><td>${l.R}</td><td>${l.X}</td></tr>`).join("")}</tbody>
+        </table>`;
+
+      const shuntRows = (s.shunts && s.shunts.length)
+        ? `<div class="tbl-cap">Shunt Capacitors</div>
+           <table>
+             <thead><tr><th>Shunt</th><th>Bus</th><th>B (pu)</th><th>G (pu)</th></tr></thead>
+             <tbody>${s.shunts.map(x => `<tr><td>${x.name}</td><td>${x.bus}</td><td>${x.B}</td><td>${x.G}</td></tr>`).join("")}</tbody>
+           </table>`
+        : "";
+
+      const xfmrRows = (s.transformers && s.transformers.length)
+        ? `<div class="tbl-cap">Transformers</div>
+           <table>
+             <thead><tr><th>XFMR</th><th>From</th><th>To</th><th>Rate (MVA)</th><th>HV (kV)</th><th>LV (kV)</th><th>Sn (pu)</th></tr></thead>
+             <tbody>${s.transformers.map(t => `<tr><td>${t.name}</td><td>${t.from_bus}</td><td>${t.to_bus}</td><td>${t.rate_MVA}</td><td>${t.HV}</td><td>${t.LV}</td><td>${t.Sn}</td></tr>`).join("")}</tbody>
+           </table>`
+        : "";
+
+      el.innerHTML = head + busTbl + genTbl + loadTbl + lineTbl + shuntRows + xfmrRows;
+    }
+
+    $("runBtn").onclick = async () => {
+      const grid = $("gridSelect").value;
+      const simulation = $("simSelect").value;
+      if (!grid) { $("runStatus").textContent = "Select a grid first."; return; }
+      $("runStatus").textContent = "Running...";
+      try {
+        const data = await api("/api/simulate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ grid, simulation, max_iter: 20, tolerance: 1e-6 }),
+        });
+        $("runStatus").innerHTML = `<span class="ok">${data.simulation} done on ${data.grid}.</span>`;
+        renderResults(data.results);
+      } catch (e) {
+        $("runStatus").innerHTML = `<span class="error">${e.message}</span>`;
+      }
+    };
+
+    function num(v) {
+      if (Array.isArray(v)) return v.map(num).join(", ");
+      const n = Number(v);
+      return isNaN(n) ? v : n.toFixed(4);
+    }
+
+    function renderResults(results) {
+      $("results").classList.remove("hidden");
+      const tabsEl = $("resultTabs");
+      const tablesEl = $("resultTables");
+      tabsEl.innerHTML = "";
+      tablesEl.innerHTML = "";
+
+      // update the one-line diagram with bus voltages if available
+      if (currentLayout && results.bus_names) {
+        resultLookup = buildResultLookup(results);
+        renderDiagram();
+      }
+
+      const datasets = {};
+
+      // ---- helper: read a 'real' array from either a CDF dict {real,imag} or a plain list ----
+      const realArr = (v) => (v && typeof v === "object" && "real" in v) ? v.real : v;
+
+      if (results.voltage && results.bus_names) {
+        datasets["Bus Voltage"] = {
+          headers: ["Bus", "|V| (pu)", "V angle (deg)"],
+          rows: results.bus_names.map((b, i) => [
+            b,
+            Math.hypot(results.voltage.real[i], results.voltage.imag[i]).toFixed(4),
+            (Math.atan2(results.voltage.imag[i], results.voltage.real[i]) * 180 / Math.PI).toFixed(3),
+          ]),
+        };
+      }
+
+      if (results.branch_names && results.Sf && (results.loading !== undefined)) {
+        const SfR = realArr(results.Sf);
+        const loadR = realArr(results.loading);
+        datasets["Branches"] = {
+          headers: ["Line", "From", "To", "Pf (MW)", "Loading (pu)"],
+          rows: results.branch_names.map((b, i) => [
+            b, results.F[i], results.T[i],
+            (SfR && SfR[i] !== undefined ? SfR[i] : 0).toFixed(3),
+            (loadR && loadR[i] !== undefined ? Math.abs(loadR[i]) : 0).toFixed(3),
+          ]),
+        };
+      }
+
+      // Generators: PF uses gen_* / gen_names; ACOPF uses generator_* / generator_names
+      const genNames = results.gen_names || results.generator_names;
+      const genP = results.gen_p || results.generator_power;
+      const genQ = results.gen_q || results.generator_reactive_power;
+      if (genNames && genP) {
+        datasets["Generators"] = {
+          headers: ["Gen", "P (MW)", "Q (MVAr)"],
+          rows: genNames.map((g, i) => [
+            g,
+            (genP[i] || 0).toFixed(3),
+            (genQ ? genQ[i] : 0).toFixed(3),
+          ]),
+        };
+      }
+
+      // ACOPF adds shadow prices (LMPs)
+      if (results.bus_shadow_prices && results.bus_names) {
+        datasets["Shadow Prices (LMP $/MWh)"] = {
+          headers: ["Bus", "Price"],
+          rows: results.bus_names.map((b, i) => [
+            b,
+            (results.bus_shadow_prices[i] || 0).toFixed(3),
+          ]),
+        };
+      }
+
+      if (results.Sbus && results.bus_names) {
+        datasets["Bus Injections"] = {
+          headers: ["Bus", "P (MW)", "Q (MVAr)"],
+          rows: results.bus_names.map((b, i) => [
+            b,
+            results.Sbus.real[i].toFixed(3),
+            results.Sbus.imag[i].toFixed(3),
+          ]),
+        };
+      }
+
+      // ACOPF: show convergence + error explicitly
+      if (results.converged !== undefined) {
+        datasets["OPF Status"] = {
+          headers: ["Field", "Value"],
+          rows: [
+            ["Converged", String(results.converged)],
+            ["Error", (results.error !== undefined ? results.error.toExponential(3) : "n/a")],
+            ["Total gen P (MW)", String((genP || []).reduce((a, b) => a + (b || 0), 0).toFixed(3))],
+          ],
+        };
+      }
+
+      const keys = Object.keys(datasets);
+      if (keys.length === 0) {
+        tablesEl.innerHTML = "<pre style='color:var(--muted)'>" + JSON.stringify(results, null, 2) + "</pre>";
+        return;
+      }
+
+      keys.forEach((k, idx) => {
+        const tab = document.createElement("div");
+        tab.className = "tab" + (idx === 0 ? " active" : "");
+        tab.textContent = k;
+        tab.onclick = () => {
+          document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+          tab.classList.add("active");
+          document.querySelectorAll("[data-table]").forEach(t => t.classList.add("hidden"));
+          document.querySelector(`[data-table="${k}"]`).classList.remove("hidden");
+        };
+        tabsEl.appendChild(tab);
+      });
+
+      keys.forEach((k) => {
+        const ds = datasets[k];
+        const div = document.createElement("div");
+        div.setAttribute("data-table", k);
+        if (k !== keys[0]) div.classList.add("hidden");
+        div.innerHTML = `<table><thead><tr>${ds.headers.map(h => `<th>${h}</th>`).join("")}</tr></thead>
+          <tbody>${ds.rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+        tablesEl.appendChild(div);
+      });
+    }
+
+    refreshGrids().catch(e => $("gridList").textContent = "Error: " + e.message);
+  </script>
+</body>
+</html>
