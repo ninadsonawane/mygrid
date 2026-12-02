@@ -1,0 +1,15 @@
+# Runtime dependencies for the mygrid API (Python >= 3.10).
+# CI installs this file on Python 3.11, then pytest and httpx.
+#
+# VeraGridEngine is pinned to 6.4.6, the last 6.4 release on PyPI. The
+# backend calls that line's API: PowerFlowOptions(solver_type=SolverType.NR)
+# and OptimalPowerFlowOptions(solver=SolverType.NONLINEAR_OPF, ips_*).
+#
+# PuLP 4 removed PULP_CBC_CMD, which VeraGridEngine 6.4.6 still imports at
+# startup. Keep PuLP on 3.x so the engine can be imported.
+
+fastapi>=0.115
+uvicorn>=0.32
+python-multipart>=0.0.9
+VeraGridEngine==6.4.6
+pulp>=3.3,<4
