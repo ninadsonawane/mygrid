@@ -56,6 +56,8 @@ mygrid/
 
 ## Setup & run
 
+Portable macOS steps are in [docs/CODEBASE_GUIDE.md](docs/CODEBASE_GUIDE.md). `requirements.txt` pins `VeraGridEngine==6.4.6` and `pulp>=3.3,<4` for Python 3.11. VeraGridEngine 6.8+ needs Python 3.12 because it depends on PuLP 4.
+
 The app reuses `VeraGridEngine`, which is already installed in the `myveragrid` venv. FastAPI/uvicorn were added to that same venv.
 
 ```bash
