@@ -1,0 +1,3 @@
+# FastAPI mounts this directory at /static when the process starts.
+# Starlette refuses to start if the directory is missing. The page itself
+# is frontend/index.html, served at /, and does not load files from here.
