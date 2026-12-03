@@ -36,7 +36,19 @@ async function refresh(id) {
 }
 async function openScenario(id) {
   const seq = ++epoch;
-  const c = await request('/scenarios/' + id + '/input');
+  // A previous scenario's controls must never accept edits during the switch.
+  $('editor').hidden = $('simulate').hidden = true;
+  let c;
+  try {
+    c = await request('/scenarios/' + id + '/input');
+  } catch (error) {
+    if (seq !== epoch) return;
+    if (selected) {
+      $('scenario').value = String(selected.id);
+      $('editor').hidden = $('simulate').hidden = false;
+    }
+    throw error;
+  }
   if (seq !== epoch) return;
   selected = scenarios.find(s => s.id === Number(id));
   caseData = c;
@@ -190,9 +202,9 @@ function updateRuleControls() {
 }
 function updateRuleFields() {
   const kind=$('ruleKind').value;
-  const loadNames={'Pd (MW)':'Active demand P only (MW)','Qd (MVAr)':'Reactive demand Q only (MVAr)'};
+  const loadNames={'Pd (MW)':'Active P only (MW)','Qd (MVAr)':'Reactive Q only (MVAr)'};
   const options=Object.keys(fields[kind]).map(f=>new Option(kind==='load'?loadNames[f]:f,f));
-  if(kind==='load') options.unshift(new Option('Active P and reactive Q together','Pd and Qd'));
+  if(kind==='load') options.unshift(new Option('Both P and Q','Pd and Qd'));
   $('ruleField').replaceChildren(...options); updateRuleControls();
 }
 async function history() {

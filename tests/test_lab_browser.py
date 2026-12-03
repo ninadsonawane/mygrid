@@ -64,6 +64,15 @@ def test_workbench_browser(tmp_path):
             expect(page.locator("#metrics")).to_contain_text("51,756.87")
             page.get_by_role("button", name="Run GridSFM", exact=True).click()
             expect(page.locator("#progress")).to_contain_text("Saved #2", timeout=240000)
+            held = []
+            page.route("**/api/lab/scenarios/1/input", lambda route: held.append(route))
+            with page.expect_request("**/api/lab/scenarios/1/input"):
+                page.locator("#scenario").select_option("1")
+            expect(page.locator("#editor")).to_be_hidden()
+            held[0].continue_()
+            expect(page.locator("#metrics")).to_contain_text("47,051.7")
+            expect(page.locator("#editor")).to_be_visible()
+            page.unroute("**/api/lab/scenarios/1/input")
             page.get_by_role("link", name="Compare any two").click()
             expect(page.locator("#results")).to_be_visible(timeout=60000)
             expect(page.locator("#refTitle")).to_contain_text("ACOPF")
