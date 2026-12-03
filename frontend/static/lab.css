@@ -30,4 +30,4 @@ details {margin:12px 0;} summary {cursor:pointer; overflow-wrap:anywhere;} pre {
 #status:empty,#progress:empty,.metrics:empty {display:none;}
 #status {color:var(--amber); background:#29251d; border-radius:6px; padding:10px;}
 #history details {border-bottom:1px solid var(--line); padding-bottom:8px;}
-@media(max-width:720px){.edit-layout{grid-template-columns:1fr;} .toolbar label {width:100%;} header nav {gap:8px;} }
+@media(max-width:720px){.edit-layout{grid-template-columns:minmax(0,1fr);} .toolbar label {width:100%;} header nav {gap:8px;} }
