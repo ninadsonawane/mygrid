@@ -42,6 +42,17 @@ def test_matpower_import_preserves_rows(client, tmp_path):
     assert client.post("/api/lab/import", files={"file": ("case.m",malformed)}).status_code == 422
 
 
+def test_pf_uses_edited_generator_voltage_control(client):
+    base = client.post("/api/lab/demo").json()
+    change = dict(kind="gen", equipment="A:gen:1", field="Vset (pu)", value=1.025)
+    edited = client.post(f"/api/lab/scenarios/{base['id']}/edit",
+                         json=dict(name="G1 setpoint", changes=[change])).json()
+    run = client.post(f"/api/lab/scenarios/{edited['id']}/run/PF").json()
+    assert run["status"] == "saved" and run["details"]["converged"]
+    bus = demo()["bus_ids"].index("A:bus:8")
+    assert run["state"]["vm"][bus] == pytest.approx(1.025, abs=1e-6)
+
+
 @pytest.mark.skipif(os.getenv("MYGRID_TEST_INFERENCE") != "1", reason="Requires installed GridSFM checkpoint")
 def test_six_real_runs(client):
     base = client.post("/api/lab/demo").json()

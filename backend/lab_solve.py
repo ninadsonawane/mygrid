@@ -59,6 +59,11 @@ def solve(case, method, phase):
             raise ValueError("Engine generator mapping changed")
         phase("Solve " + method)
         if method == "PF":
+            # With use_stored_guess=True VeraGrid 6.4.6 also takes the fixed PV
+            # magnitude from Vm0. Apply the generator control at its terminal
+            # while retaining each PQ bus's initial guess and all initial angles.
+            for unit in units:
+                unit.bus.Vm0 = unit.Vset
             options = dict(max_iter=20, tolerance=1e-6, use_stored_guess=True,
                            control_q=False, retry_with_other_methods=False)
             driver = vg.PowerFlowDriver(grid, vg.PowerFlowOptions(solver_type=vg.SolverType.NR, **options))
@@ -74,6 +79,7 @@ def solve(case, method, phase):
         result = dict(state=state, engine="VeraGridEngine " + version("VeraGridEngine"),
                       converged=bool(res.converged), options=options)
         if method == "PF":
+            result["voltage_controls"] = "Generator Vset at PV/slack buses; Vm initial guess at PQ buses"
             # 6.4.6 reports scheduled Pg, including at the slack. Recover only the
             # unique balancing unit's active injection from the solved voltage.
             ref = next(i for i, b in enumerate(case["bus"]) if b[1] == 3)
