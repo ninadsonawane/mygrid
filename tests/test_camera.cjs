@@ -25,3 +25,15 @@ test('panning moves the camera without modifying the zoom or original state',()=
   assert.deepEqual(before,{x:0,y:0,w:600,h:360});
   assert.deepEqual(after,{x:-25,y:17,w:600,h:360});
 });
+
+test('wheel events before the next paint use the current cursor position', () => {
+  const painted = camera.reset();
+  const pending = camera.zoom(painted, 2, {x: 150, y: 90});
+  // The second event arrives at 75% of the width and 25% of the height.
+  const anchor = camera.reproject({x: 450, y: 90}, painted, pending);
+  close(anchor.x, pending.x + .75 * pending.w);
+  close(anchor.y, pending.y + .25 * pending.h);
+  const after = camera.zoom(pending, 1.4, anchor);
+  close((anchor.x - after.x) / after.w, .75);
+  close((anchor.y - after.y) / after.h, .25);
+});

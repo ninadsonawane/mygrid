@@ -6,7 +6,14 @@
     return {x:p.x-(p.x-camera.x)*ratio,y:p.y-(p.y-camera.y)*ratio,w:600/z,h:360/z};
   }
   function pan(camera,dx,dy){return {...camera,x:camera.x-dx,y:camera.y-dy};}
-  const api={zoom,pan,reset:()=>({x:0,y:0,w:600,h:360})};
+  // Transfer a point between viewports at the same normalized screen position.
+  function reproject(point, from, to) {
+    return {
+      x: to.x + (point.x - from.x) * to.w / from.w,
+      y: to.y + (point.y - from.y) * to.h / from.h
+    };
+  }
+  const api={zoom,pan,reproject,reset:()=>({x:0,y:0,w:600,h:360})};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.NetworkCamera=api;
 })(typeof window!=='undefined'?window:this);

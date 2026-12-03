@@ -58,7 +58,9 @@ VeraGrid desktop can open either prepared `.veragrid` file. In the desktop Scrip
 
 ## Use the current explorer
 
-Both diagrams share zoom, pan and bus selection. Use the wheel or +/− to zoom, drag to pan, and **Fit network** to reset. **Expand diagrams** fills the browser page. The label control shows more detail as space allows. Click a device or branch to pin its values for both stages. Generator/load voltage and angle come from the connected terminal bus. Red marks a limit violation. Amber marks P/Q imbalance. Unrated branches have no thermal loading limit.
+Choose the network, frozen model, bus and diagram mode at the top of the explorer. The bus and generator tables pair each saved ACOPF quantity with its value in the selected model. The bus selector brings the matching bus to the first table row.
+
+The diagrams share a camera. Use the wheel or +/− to zoom, drag to pan, and **Fit network** to reset. **Fullscreen** opens the comparison in browser fullscreen, with an expanded page view as a fallback. Click a bus, generator, load or branch, or focus it and press Enter or Space, to inspect the same component on both sides. **Clear selection** dismisses the details. Generator and load voltages and angles come from their connected bus. Red marks a limit violation. Amber marks P/Q imbalance. Unrated branches have no thermal loading limit.
 
 The comparison uses saved ACOPF reference states. The sandbox runs new VeraGrid simulations. API docs are at [localhost `/docs`](http://127.0.0.1:8000/docs). See the [codebase guide](docs/CODEBASE_GUIDE.md) for the original sandbox architecture.
 
@@ -70,4 +72,4 @@ python -m pytest
 node --test tests/test_camera.cjs
 ```
 
-The archived-data checks run when the exact datasets are restored. The sandbox API and empty-data checks run on a fresh clone. For the next UI pass, give [NEXT_STEPS.md](NEXT_STEPS.md) to GPT-6.2 Astra.
+The archived-data checks run when the exact datasets are restored. The sandbox API and empty-data checks run on a fresh clone.
