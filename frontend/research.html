@@ -37,8 +37,22 @@
         </div>
         <div class="legend"><span><i class="bus-key"></i>Bus</span><span>Ⓖ Generator</span><span class="load-key">▼ Load</span><span class="limit">● Limit violation</span><span class="imbalance">● P/Q imbalance</span></div>
       </section>
-      <section class="panel"><h2>Bus comparison</h2><div id="busTable" class="scroll"></div></section>
-      <section class="panel"><h2>Generator capability</h2><div id="genTable" class="scroll"></div></section>
+      <section class="panel">
+        <h2>Bus comparison</h2>
+        <div class="lookup">
+          <label>Search by bus ID<input id="busSearch" type="search" autocomplete="off" aria-controls="busTable"></label>
+          <span id="busCount" role="status"></span>
+        </div>
+        <div id="busTable" class="scroll"></div>
+      </section>
+      <section class="panel">
+        <h2>Generator capability</h2>
+        <div class="lookup">
+          <label>Search by generator or bus ID<input id="genSearch" type="search" autocomplete="off" aria-controls="genTable"></label>
+          <span id="genCount" role="status"></span>
+        </div>
+        <div id="genTable" class="scroll"></div>
+      </section>
     </div>
   </main>
 </body>

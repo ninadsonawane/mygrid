@@ -45,10 +45,37 @@ function pair(x, y, key, digits = 3, style = () => '') {
 }
 function interval(lo, hi) { return `${number(lo)} … ${number(hi)}`; }
 
-function renderTables() {
+const maxSearchRows = 8;
+
+function lookupRows(prefix, records, identifiers, compare) {
+  const query = $(prefix + 'Search').value.trim().toLowerCase();
+  const exact = [], partial = [];
+  if (query) {
+    for (const record of records) {
+      const keys = identifiers(record).map(key => String(key).toLowerCase());
+      if (keys.includes(query)) exact.push(record);
+      else if (keys.some(key => key.includes(query))) partial.push(record);
+    }
+  }
+  // An exact ID such as G1 should resolve directly even when G10 and G11 exist.
+  // Keep every exact terminal-bus match since several units can share that bus.
+  const matches = exact.length ? exact : partial;
+  if (compare) matches.sort(compare);
+  let status = '';
+  if (query) {
+    if (!matches.length) status = 'No matches.';
+    else if (matches.length > maxSearchRows) status = `Showing ${maxSearchRows} of ${matches.length} matches. Refine your search.`;
+    else status = `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}`;
+  }
+  $(prefix + 'Count').textContent = status;
+  if (!matches.length) $(prefix + 'Table').replaceChildren();
+  return matches.slice(0, maxSearchRows);
+}
+
+function renderBusTable() {
   const a = reference(), b = prediction();
-  // Keep the lookup target visible even when the table scrolls through hundreds of rows.
-  const buses = [b.buses[active], ...b.buses.filter(bus => bus.index !== active)];
+  const buses = lookupRows('bus', b.buses, bus => [bus.bus]);
+  if (!buses.length) return;
   const busRows = buses.map(y => {
     const x = a.buses[y.index];
     return `<tr class="${y.index === active ? 'active' : ''}"><th scope="row"><button data-bus="${y.index}">${escapeHtml(y.bus)}</button></th>
@@ -58,10 +85,15 @@ function renderTables() {
   });
   comparisonTable('busTable', 'Bus', ['Vm (pu)', 'Angle (°)', 'Pg (MW)', 'Qg (MVAr)', 'Signed rP (MW)', 'Signed rQ (MVAr)'],
     ['Demand P (MW)', 'Demand Q (MVAr)', 'Vm limits (pu)'], busRows);
+}
 
-  const generatorRows = [...b.generators].sort((l, r) =>
+function renderGenTable() {
+  const a = reference(), b = prediction();
+  const generators = lookupRows('gen', b.generators, g => [`G${g.row}`, g.bus], (l, r) =>
     r.p_excess + r.q_excess - l.p_excess - l.q_excess || l.row - r.row
-  ).map(y => {
+  );
+  if (!generators.length) return;
+  const generatorRows = generators.map(y => {
     const x = a.generators[y.row - 1];
     const terminalA = a.buses[x.bus_index], terminalB = b.buses[y.bus_index];
     const headroom = g => ({pUp: g.pmax - g.pg, pDown: g.pg - g.pmin, qUp: g.q_up, qDown: g.q_down});
@@ -81,7 +113,8 @@ function renderTables() {
 function renderComparison() {
   $('modelTitle').textContent = model;
   $('modelMap').setAttribute('aria-label', model + ' network');
-  renderTables();
+  renderBusTable();
+  renderGenTable();
   drawMaps();
   inspect(pinned);
 }
@@ -128,6 +161,10 @@ async function loadNetwork() {
       prediction().buses.reduce((a, b) => Math.abs(a.q_residual) >= Math.abs(b.q_residual) ? a : b);
     active = initial.index;
     $('bus').value = String(active);
+    $('busSearch').value = '';
+    $('genSearch').value = '';
+    $('busSearch').placeholder = `e.g. ${initial.bus}`;
+    $('genSearch').placeholder = `e.g. G1 or ${buses[0].bus}`;
     setCamera(NetworkCamera.reset());
     for (const control of ['model', 'bus', 'view']) $(control).disabled = false;
     $('results').hidden = false;
@@ -148,7 +185,13 @@ async function loadNetwork() {
 
 $('dataset').onchange = loadNetwork;
 $('model').onchange = () => { model = $('model').value; renderComparison(); };
-$('bus').onchange = () => chooseBus(Number($('bus').value));
+$('bus').onchange = () => {
+  const index = Number($('bus').value);
+  $('busSearch').value = $('genSearch').value = reference().buses[index].bus;
+  chooseBus(index);
+};
+$('busSearch').oninput = renderBusTable;
+$('genSearch').oninput = renderGenTable;
 $('view').onchange = () => { pinned = null; setCamera(NetworkCamera.reset()); drawMaps(); inspect(null); };
 for (const id of ['busTable', 'genTable']) {
   $(id).addEventListener('click', event => {

@@ -58,7 +58,7 @@ VeraGrid desktop can open either prepared `.veragrid` file. In the desktop Scrip
 
 ## Use the current explorer
 
-Choose the network, frozen model, bus and diagram mode at the top of the explorer. The bus and generator tables pair each saved ACOPF quantity with its value in the selected model. The bus selector brings the matching bus to the first table row.
+Choose the network, frozen model, bus and diagram mode at the top of the explorer. Under **Bus comparison**, search by bus ID. Under **Generator capability**, search by unit ID (such as `G12`) or terminal bus ID. Each search shows up to eight matching rows with paired ACOPF and model values. An exact ID takes priority over partial matches. Choosing **Inspect bus** looks up that bus and its generators in both sections.
 
 The diagrams share a camera. Use the wheel or +/− to zoom, drag to pan, and **Fit network** to reset. **Fullscreen** opens the comparison in browser fullscreen, with an expanded page view as a fallback. Click a bus, generator, load or branch, or focus it and press Enter or Space, to inspect the same component on both sides. **Clear selection** dismisses the details. Generator and load voltages and angles come from their connected bus. Red marks a limit violation. Amber marks P/Q imbalance. Unrated branches have no thermal loading limit.
 
