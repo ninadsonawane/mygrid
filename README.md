@@ -59,6 +59,8 @@ python -c "import runpy; from pathlib import Path; case = runpy.run_path('tests/
 
 ## Restore the exact case300 research data
 
+For an existing archive, set `MYGRID_RESEARCH_DIR` to the directory containing its `index.json`. This lets the server read a private archive alongside a separate experiment database. The optional exact-report tests expect the original report snapshots in `data/research/`. Other historical runs can have different numerical results.
+
 Use the same `data/` directory for the engine grids and archived snapshots. Choose either method before starting the server:
 
 1. **Copy your prepared data.** On the original computer, from mygrid's root, create a portable archive:

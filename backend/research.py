@@ -5,7 +5,8 @@ import json
 import os
 import numpy as np
 
-DATA = Path(os.environ.get('MYGRID_DATA_DIR', Path(__file__).resolve().parents[1] / 'data')) / 'research'
+_data_root = Path(os.environ.get('MYGRID_DATA_DIR', Path(__file__).resolve().parents[1] / 'data'))
+DATA = Path(os.environ.get('MYGRID_RESEARCH_DIR', _data_root / 'research'))
 
 def datasets():
     try:
