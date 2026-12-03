@@ -9,6 +9,8 @@ data/*.veragrid
 data/*.gridcal
 data/_upload_*
 data/research/
+data/experiments.sqlite3*
+data/models/
 mygrid-research-data.tar.gz
 
 # OS

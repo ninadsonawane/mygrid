@@ -1,0 +1,27 @@
+name: Case300x2 workbench
+on:
+  push:
+    branches: [main, simplify-research-explorer]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiment:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            backend/lab_model.py
+      - run: python workbench.py setup
+      - run: python workbench.py test
+      - run: node --test tests/test_camera.cjs

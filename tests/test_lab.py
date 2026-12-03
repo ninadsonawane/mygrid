@@ -1,0 +1,56 @@
+import os
+import pytest
+
+from lab_case import demo
+
+
+def test_equipment_edits_and_duplicate_import(client):
+    base = client.post("/api/lab/demo").json()
+    sid = base["id"]
+    r = client.get(f"/api/lab/scenarios/{sid}/input")
+    assert client.post("/api/lab/import", files={"file": ("duplicate.json", r.content)}).json()["id"] == sid
+    changes = [
+        dict(kind="cost", equipment="A:gen:1", field="c1", value=77),
+        dict(kind="gen", equipment="A:gen:1", field="Pmax (MW)", value=123),
+        dict(kind="bus", equipment="A:bus:1", field="Vm initial (pu)", value=1.01),
+        dict(kind="branch", equipment=demo()["branch_ids"][-1], field="Rate A (MVA)", value=550),
+    ]
+    response = client.post(f"/api/lab/scenarios/{sid}/edit", json=dict(name="limits", changes=changes))
+    response.raise_for_status()
+    edited = response.json()
+    assert edited["parent"] == sid and len(edited["history"]) == 4
+    c = client.get(f"/api/lab/scenarios/{edited['id']}/input").json()
+    assert (c["gencost"][0][5], c["gen"][0][8], c["bus"][0][7], c["branch"][-1][5]) == (77,123,1.01,550)
+    changes[1]["value"] = -100000
+    assert client.post(f"/api/lab/scenarios/{sid}/edit", json=dict(name="bad", changes=changes)).status_code == 422
+    assert len(client.get("/api/lab/scenarios").json()) == 2
+
+
+@pytest.mark.skipif(os.getenv("MYGRID_TEST_INFERENCE") != "1", reason="Requires installed GridSFM checkpoint")
+def test_six_real_runs(client):
+    base = client.post("/api/lab/demo").json()
+    sid = base["id"]
+    edited = client.post(f"/api/lab/scenarios/{sid}/edit", json=dict(name="+10%", load_factor=1.1)).json()
+    modified = client.get(f"/api/lab/scenarios/{edited['id']}/input").json()
+    for old,new in zip(demo()["bus"], modified["bus"], strict=True):
+        assert new[2:4] == pytest.approx([old[2]*1.1, old[3]*1.1])
+    assert client.get(f"/api/lab/scenarios/{sid}/input").json() == demo()
+    runs = []
+    for scenario in (base, edited):
+        for method in ("PF", "ACOPF", "GridSFM"):
+            r = client.post(f"/api/lab/scenarios/{scenario['id']}/run/{method}").json()
+            assert r["status"] == "saved", r["details"]
+            assert len(r["state"]["vm"]) == 600 and len(r["state"]["pg_mw"]) == 138
+            assert r["details"]["input_sha256"] == scenario["digest"]
+            runs.append(r)
+    assert runs[1]["details"]["converged"] and runs[1]["details"]["stats"]["feasible"]
+    assert runs[2]["details"]["stats"]["max_q"] == pytest.approx(9376.45, rel=.001)
+    assert runs[2]["details"]["graph_sha256"] != runs[5]["details"]["graph_sha256"]
+    assert runs[2]["state"]["pg_mw"] != runs[5]["state"]["pg_mw"]
+    for a, b in [(0, 4), (2, 5), (4, 5)]:
+        comparison = client.get("/api/lab/compare", params=dict(left=runs[a]["id"], right=runs[b]["id"])).json()
+        l,r = comparison["models"].values()
+        assert len(l["branches"]) == len(r["branches"]) == 824
+        assert l["branches"][-1]["equipment"] == r["branches"][-1]["equipment"]
+        if a < 3:
+            assert r["buses"][0]["pd"] == pytest.approx(1.1*l["buses"][0]["pd"])

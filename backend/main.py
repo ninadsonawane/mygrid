@@ -24,6 +24,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from lab import router as lab_router
 
 from engine_wrapper import (
     grid_layout,
@@ -35,6 +36,7 @@ from engine_wrapper import (
 )
 
 app = FastAPI(title="mygrid", version="0.1.0")
+app.include_router(lab_router)
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -59,6 +61,11 @@ def restore_saved_grids():
 @app.get("/research")
 def research_page():
     return FileResponse(FRONTEND_DIR / "research.html")
+
+
+@app.get("/lab")
+def experiment_page():
+    return FileResponse(FRONTEND_DIR / "lab.html")
 
 
 @app.get("/api/research/cases")
@@ -130,22 +137,26 @@ async def upload_grid(file: UploadFile = File(...)):
         )
 
     # Save the raw uploaded bytes to a temp path so the engine can open it.
-    tmp_path = DATA_DIR / f"_upload_{file.filename}"
-    tmp_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(tmp_path, "wb") as fh:
+    from tempfile import NamedTemporaryFile
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(prefix="_upload_", suffix=ext, dir=DATA_DIR, delete=False) as fh:
+        tmp_path = Path(fh.name)
         shutil.copyfileobj(file.file, fh)
 
+    error = None
     try:
         circuit = load_grid_file(str(tmp_path))
-    except Exception as exc:  # engine raises broadly; surface a helpful error
-        tmp_path.unlink(missing_ok=True)
-        raise HTTPException(status_code=400, detail=f"Failed to open grid file: {exc}")
+    except Exception as exc:
+        error = str(exc)
+    # Release the engine parser traceback before unlinking on Windows.
+    tmp_path.unlink(missing_ok=True)
+    if error is not None:
+        raise HTTPException(status_code=400, detail=f"Failed to open grid file: {error}")
 
     # Persist under a stable name and keep in memory.
     name = _normalize_name(file.filename or "grid")
     persisted = save_grid_to_disk(circuit, str(DATA_DIR), name)
     GRIDS[name] = circuit
-    tmp_path.unlink(missing_ok=True)
 
     return {"name": name, "summary": grid_summary(circuit), "saved_path": persisted}
 
