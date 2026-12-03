@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Case300×2 workbench · mygrid</title>
+  <link rel="stylesheet" href="/static/research.css"><link rel="stylesheet" href="/static/lab.css">
+  <script defer src="/static/lab.js"></script>
+</head>
+<body>
+<header><a class="brand" href="/">mygrid</a><nav><a href="/research?runs=1">Saved-run explorer ↗</a><a href="/research">Archived studies</a></nav></header>
+<main>
+  <div class="section-head"><h1>Case300×2 workbench</h1></div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section class="panel"><h2>Grid library</h2>
+    <div class="toolbar"><button id="demo">Open case300×2 baseline</button>
+    <label class="file">Import case300×2 (.json or .m) <input type="file" accept=".json,.m" id="import"></label>
+    <label>Saved scenario<select id="scenario" disabled></select></label></div>
+    <div id="metrics" class="metrics"></div>
+    <div id="provenance"></div>
+  </section>
+  <section class="panel" id="editor" hidden><h2>Scenario editor</h2>
+    <div class="edit-layout"><div>
+      <label>Find equipment<input id="search" type="search" placeholder="A:138, G1, line 23, tie:2 or load" autocomplete="off"></label>
+      <div id="matches"></div><div id="device"></div>
+    </div><div class="draft">
+      <h3>Experiment changes</h3>
+      <label>Change all loads (%)<input type="number" step="any" min="-100" value="0" id="percent"></label>
+      <button id="ten" type="button">Increase all loads by 10%</button>
+      <p id="preview"></p><div id="pending"></div>
+      <label>New scenario name<input id="name" maxlength="100" placeholder="e.g. case300×2 +10% demand"></label>
+      <button class="primary" id="save">Save new scenario</button>
+    </div></div>
+  </section>
+  <section class="panel" id="simulate" hidden><h2>Run on saved scenario</h2>
+    <div class="toolbar" id="methods"><button data-method="PF">Run PF</button><button data-method="ACOPF">Run ACOPF</button>
+    <button data-method="GridSFM">Run GridSFM</button></div>
+    <p id="progress" role="status" aria-live="polite"></p>
+  </section>
+  <section class="panel"><div class="section-head"><h2>Saved runs</h2><a href="/research?runs=1">Compare any two ↗</a></div>
+    <div id="history"></div></section>
+</main>
+</body></html>

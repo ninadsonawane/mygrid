@@ -58,6 +58,9 @@ def main():
         parser.exit(1, "Run the setup command first.\n")
     elif args.action == "test":
         command("-m", "pip", "install", "pytest", "httpx")
+        if os.getenv("MYGRID_BROWSER_TEST") == "1":
+            command("-m", "pip", "install", "playwright")
+            command("-m", "playwright", "install", "chromium")
         os.environ["MYGRID_TEST_INFERENCE"] = "1"
         command("-m", "pytest", "-q")
     else:

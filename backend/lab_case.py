@@ -1,6 +1,7 @@
 """Fixed equipment identities and editable MATPOWER fields for the case300x2 study."""
 import json
 import math
+import re
 from pathlib import Path
 
 from gridsfm_convert import convert
@@ -26,12 +27,46 @@ def demo():
     return json.loads(DEMO.read_bytes())
 
 
+def read_matpower(raw):
+    """Read the numeric case file produced by prepare_research without executing MATLAB."""
+    source = re.sub(r"%[^\n]*", "", raw.decode("utf-8-sig")).strip()
+    header = re.match(r"function\s+mpc\s*=\s*\w+\s*(?:\(\s*\))?\s*;?", source)
+    if not header:
+        raise ValueError("Expected a MATPOWER case function with numeric matrices")
+    source = source[header.end():]
+    result = {}
+    assignment = re.compile(r"\s*mpc\.(\w+)\s*=\s*(\[[^\]]*\]|[^;]+)\s*;", re.S)
+    while source.strip() not in ("", "end", "end;"):
+        m = assignment.match(source)
+        if not m:
+            raise ValueError("Only literal MATPOWER v2 input matrices are supported")
+        key, value = m.group(1), m.group(2).strip()
+        source = source[m.end():]
+        if key in result:
+            raise ValueError(f"Repeated MATPOWER field {key}")
+        if key == "version" and value == "'2'":
+            result[key] = "2"
+        elif key == "baseMVA":
+            result[key] = float(value)
+        elif key in ("bus","gen","branch","gencost") and value.startswith("["):
+            rows = [r.strip() for r in re.split(r"[;\n]", value[1:-1]) if r.strip()]
+            result[key] = [[float(v) for v in row.replace(",", " ").split()] for row in rows]
+        else:
+            raise ValueError(f"Unsupported MATPOWER field {key}")
+    template = demo()
+    for key in ("bus_ids","gen_ids","branch_ids"):
+        result[key] = template[key]
+    return result
+
+
 def labels(case):
     return [s.replace(":bus:", ":") for s in case["bus_ids"]]
 
 
 def validate(case):
     base = demo()
+    if str(case.get("version")) != "2" or type(case.get("baseMVA")) not in (int, float):
+        raise ValueError("Expected a numeric baseMVA and MATPOWER case format version 2")
     for key in ("bus_ids", "gen_ids", "branch_ids"):
         if case.get(key) != base[key]:
             raise ValueError(f"Expected case300x2 {key} in persistent source order. Use an exported case JSON.")
@@ -41,6 +76,8 @@ def validate(case):
     if len(case["gencost"]) != len(case["gen"]) or any(r[0] != 2 or r[3] != 3 for r in case["gencost"]):
         raise ValueError("The editor requires one quadratic cost row per generator")
     for key in ("bus", "gen", "branch", "gencost"):
+        if any(len(r) != len(base[key][0]) for r in case[key]):
+            raise ValueError(f"Expected input-only case300x2 columns in {key}")
         if any(any(type(v) not in (int, float) or not math.isfinite(v) for v in row) for row in case[key]):
             raise ValueError(f"Invalid numeric values in {key}")
     if any(b[7] <= 0 or b[9] <= 0 for b in case["bus"]) or any(g[5] <= 0 for g in case["gen"]):
@@ -49,6 +86,8 @@ def validate(case):
         raise ValueError("The case300x2 editor currently supports the in-service topology")
     if any(r[11:13] != b[11:13] for r,b in zip(case["branch"],base["branch"])):
         raise ValueError("Modified branch angle bounds are unsupported by this VeraGrid adapter")
+    if any(r[5] >= 99999 for r in case["branch"]):
+        raise ValueError("VeraGrid treats Rate A >= 99999 as unlimited. Use 0 for an unrated branch.")
     convert(case)
 
 

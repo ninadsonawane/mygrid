@@ -10,19 +10,27 @@
   <script defer src="/static/research.js"></script>
 </head>
 <body>
-  <header><h1>Frozen-model explorer</h1><a href="/">Solver sandbox ↗</a></header>
+  <header><h1 id="pageTitle">Frozen-model explorer</h1><nav><a href="/lab">Workbench</a> · <a id="modeLink" href="/research?runs=1">Saved runs</a> · <a href="/">Sandbox</a></nav></header>
   <main>
     <section class="controls panel" aria-label="Comparison settings">
-      <label>Network<select id="dataset" disabled></select></label>
-      <label>Frozen model<select id="model" disabled></select></label>
+      <label><span id="leftLabel">Network</span><select id="dataset" disabled></select></label>
+      <label><span id="rightLabel">Frozen model</span><select id="model" disabled></select></label>
       <label>Inspect bus<select id="bus" disabled></select></label>
       <label>Diagram<select id="view" disabled><option value="local">Selected bus + neighbors</option><option value="all">Whole network</option></select></label>
     </section>
     <p id="busy" role="status">Loading saved research data…</p>
     <div id="results" hidden>
+      <section id="runDetails" class="panel" hidden><h2>Experiment inputs and outcomes</h2><div id="runMetadata" class="pair"></div></section>
       <section class="panel">
         <h2>Whole-network results</h2>
         <div class="scroll" id="overview"></div>
+      </section>
+      <section id="profiles" class="panel" hidden>
+        <h2>Bus-by-bus difference</h2>
+        <div class="lookup"><label>Quantity<select id="quantity"><option value="vm">Voltage magnitude (pu)</option><option value="va">Voltage angle (°)</option><option value="pd">Active demand (MW)</option><option value="qd">Reactive demand (MVAr)</option><option value="pg">Active generation (MW)</option><option value="qg">Reactive generation (MVAr)</option><option value="p_residual">Active mismatch (MW)</option><option value="q_residual">Reactive mismatch (MVAr)</option></select></label>
+          <span id="extent"></span></div>
+        <svg id="profile" viewBox="0 0 900 150" preserveAspectRatio="none" role="img"></svg>
+        <div class="lookup"><span>Largest |B − A|</span><div id="largest"></div></div>
       </section>
       <section class="panel diagrams" id="diagrams" aria-labelledby="diagramHeading">
         <div class="section-head"><h2 id="diagramHeading">Network comparison</h2><button id="expandMaps" aria-pressed="false">Fullscreen</button></div>
@@ -32,7 +40,7 @@
           <button id="clearInspect" hidden>Clear selection</button>
         </div>
         <div class="pair">
-          <section><h3>ACOPF reference</h3><svg id="refMap" viewBox="0 0 600 360" tabindex="0" aria-label="ACOPF reference network"></svg><div class="inspector" id="refInspect" hidden></div></section>
+          <section><h3 id="refTitle">ACOPF reference</h3><svg id="refMap" viewBox="0 0 600 360" tabindex="0" aria-label="ACOPF reference network"></svg><div class="inspector" id="refInspect" hidden></div></section>
           <section><h3 id="modelTitle">Frozen model</h3><svg id="modelMap" viewBox="0 0 600 360" tabindex="0" aria-label="Frozen prediction network"></svg><div class="inspector" id="modelInspect" hidden></div></section>
         </div>
         <div class="legend"><span><i class="bus-key"></i>Bus</span><span>Ⓖ Generator</span><span class="load-key">▼ Load</span><span class="limit">● Limit violation</span><span class="imbalance">● P/Q imbalance</span></div>
@@ -53,6 +61,9 @@
         </div>
         <div id="genTable" class="scroll"></div>
       </section>
+      <section id="linePanel" class="panel" hidden><h2>Branch comparison</h2>
+        <div class="lookup"><label>Search by line, tie or bus ID<input id="lineSearch" type="search" placeholder="e.g. tie:2 or A:231"></label><span id="lineCount" role="status"></span></div>
+        <div id="lineTable" class="scroll"></div></section>
     </div>
   </main>
 </body>

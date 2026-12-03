@@ -15,7 +15,10 @@ function number(value, digits = 3) {
 const outsideBalance = value => Math.abs(value) > .001 ? 'imbalance' : '';
 const limit = bad => bad ? 'limit' : '';
 let data, model, active = 0, pinned = null;
-const reference = () => data.models.ACOPF;
+const params = new URLSearchParams(location.search);
+const savedMode = params.has('runs');
+let leftName = 'ACOPF', scenarioList = [];
+const reference = () => data.models[leftName];
 const prediction = () => data.models[model];
 
 function renderOverview() {
@@ -33,9 +36,9 @@ function renderOverview() {
 // Each state-dependent quantity occupies two adjacent columns with the same units.
 function comparisonTable(id, identity, fields, shared, rows) {
   const pairHeader = fields.map(field => `<th scope="colgroup" colspan="2">${field}</th>`).join('');
-  const stages = fields.map(() => `<th class="stage-start" scope="col">ACOPF</th><th class="model-col" scope="col">${escapeHtml(model)}</th>`).join('');
+  const stages = fields.map(() => `<th class="stage-start" scope="col">${savedMode?'Run A':'ACOPF'}</th><th class="model-col" scope="col">${savedMode?'Run B':escapeHtml(model)}</th>`).join('');
   const common = shared.map(field => `<th rowspan="2" scope="col">${field}</th>`).join('');
-  $(id).innerHTML = `<table aria-label="${id === 'busTable' ? 'Bus comparison' : 'Generator capability'}">
+  $(id).innerHTML = `<table aria-label="${({busTable:'Bus comparison', genTable:'Generator capability', lineTable:'Branch comparison'})[id]}">
     <thead><tr><th scope="col" rowspan="2">${identity}</th>${pairHeader}${common}</tr><tr>${stages}</tr></thead>
     <tbody>${rows.join('')}</tbody></table>`;
 }
@@ -81,15 +84,16 @@ function renderBusTable() {
     return `<tr class="${y.index === active ? 'active' : ''}"><th scope="row"><button data-bus="${y.index}">${escapeHtml(y.bus)}</button></th>
       ${pair(x, y, 'vm', 5, v => limit(v.v_bad))}${pair(x, y, 'va')}${pair(x, y, 'pg')}${pair(x, y, 'qg')}
       ${pair(x, y, 'p_residual', 3, v => outsideBalance(v.p_residual))}${pair(x, y, 'q_residual', 3, v => outsideBalance(v.q_residual))}
-      <td>${number(y.pd)}</td><td>${number(y.qd)}</td><td>${interval(y.vmin, y.vmax)}</td></tr>`;
+      ${savedMode ? ['pd','qd','vmin','vmax'].map(k=>pair(x,y,k)).join('') : `<td>${number(y.pd)}</td><td>${number(y.qd)}</td><td>${interval(y.vmin, y.vmax)}</td>`}</tr>`;
   });
-  comparisonTable('busTable', 'Bus', ['Vm (pu)', 'Angle (°)', 'Pg (MW)', 'Qg (MVAr)', 'Signed rP (MW)', 'Signed rQ (MVAr)'],
-    ['Demand P (MW)', 'Demand Q (MVAr)', 'Vm limits (pu)'], busRows);
+  comparisonTable('busTable', 'Bus', ['Vm (pu)', 'Angle (°)', 'Pg (MW)', 'Qg (MVAr)', 'Signed rP (MW)', 'Signed rQ (MVAr)',
+    ...(savedMode?['Demand P (MW)','Demand Q (MVAr)','Vmin (pu)','Vmax (pu)']:[])],
+    savedMode?[]:['Demand P (MW)', 'Demand Q (MVAr)', 'Vm limits (pu)'], busRows);
 }
 
 function renderGenTable() {
   const a = reference(), b = prediction();
-  const generators = lookupRows('gen', b.generators, g => [`G${g.row}`, g.bus], (l, r) =>
+  const generators = lookupRows('gen', b.generators, g => [`G${g.row}`, g.bus, g.equipment || ''], (l, r) =>
     r.p_excess + r.q_excess - l.p_excess - l.q_excess || l.row - r.row
   );
   if (!generators.length) return;
@@ -103,11 +107,25 @@ function renderGenTable() {
       ${pair(x, y, 'pg', 3, g => limit(g.p_bad))}${pair(x, y, 'qg', 3, g => limit(g.q_bad))}
       ${pair(terminalA, terminalB, 'vm', 5, v => limit(v.v_bad))}${pair(terminalA, terminalB, 'va')}
       ${pair(x, y, 'p_excess', 3, g => limit(g.p_bad))}${pair(x, y, 'q_excess', 3, g => limit(g.q_bad))}
-      ${margins}<td>${interval(y.pmin, y.pmax)}</td><td>${interval(y.qmin, y.qmax)}</td></tr>`;
+      ${margins}${savedMode?['pmin','pmax','qmin','qmax'].map(k=>pair(x,y,k)).join(''):`<td>${interval(y.pmin, y.pmax)}</td><td>${interval(y.qmin, y.qmax)}</td>`}</tr>`;
   });
   comparisonTable('genTable', 'Unit / bus', ['Pg (MW)', 'Qg (MVAr)', 'Terminal V (pu)', 'Angle (°)',
-    'P excess (MW)', 'Q excess (MVAr)', 'P headroom ↑ (MW)', 'P headroom ↓ (MW)', 'Q headroom ↑ (MVAr)', 'Q headroom ↓ (MVAr)'],
-    ['P limits (MW)', 'Q limits (MVAr)'], generatorRows);
+    'P excess (MW)', 'Q excess (MVAr)', 'P headroom ↑ (MW)', 'P headroom ↓ (MW)', 'Q headroom ↑ (MVAr)', 'Q headroom ↓ (MVAr)',
+    ...(savedMode?['Pmin (MW)','Pmax (MW)','Qmin (MVAr)','Qmax (MVAr)']:[])],
+    savedMode?[]:['P limits (MW)', 'Q limits (MVAr)'], generatorRows);
+}
+
+function renderLineTable() {
+  if (!savedMode) return;
+  const matches = lookupRows('line', prediction().branches, e=>[e.equipment,'line '+e.row,'branch '+e.row,e.from_bus,e.to_bus]);
+  if (!matches.length) return;
+  const keys=['pf','qf','pt','qt','thermal_excess'];
+  const rows=matches.map(y=>{
+    const x=reference().branches[y.row-1];
+    return `<tr><th scope="row"><button data-bus="${y.f}" data-branch="${y.row-1}">${escapeHtml(y.equipment)} · ${escapeHtml(y.from_bus)} → ${escapeHtml(y.to_bus)}</button></th>
+      ${keys.map(k=>pair(x,y,k)).join('')}<td>${x.rate===null?'Unrated':number(x.rate)}</td><td>${y.rate===null?'Unrated':number(y.rate)}</td></tr>`;
+  });
+  comparisonTable('lineTable','Branch',['From P (MW)','From Q (MVAr)','To P (MW)','To Q (MVAr)','Thermal excess (MVA)','Rate A (MVA)'],[],rows);
 }
 
 function renderComparison() {
@@ -115,8 +133,27 @@ function renderComparison() {
   $('modelMap').setAttribute('aria-label', model + ' network');
   renderBusTable();
   renderGenTable();
+  renderLineTable();
   drawMaps();
   inspect(pinned);
+}
+
+function renderProfile() {
+  const key=$('quantity').value;
+  const delta=prediction().buses.map((b,i)=>({i,bus:b.bus,value:b[key]-reference().buses[i][key]}));
+  const max=Math.max(...delta.map(d=>Math.abs(d.value)));
+  const points=delta.map((d,i)=>[4+892*i/(delta.length-1),75-69*d.value/(max || 1)].join(',')).join(' ');
+  const chart=$('profile');
+  chart.replaceChildren(svgNode('line',{x1:0,x2:900,y1:75,y2:75,stroke:'#627482'}),
+    svgNode('polyline',{points,fill:'none',stroke:'#82d7bf','stroke-width':1.5,'vector-effect':'non-scaling-stroke'}));
+  const description='Run B minus Run A across '+delta.length+' buses in source order. Symmetric range ±'+number(max,5);
+  chart.setAttribute('aria-label',description); $('extent').textContent=description;
+  $('largest').replaceChildren(...delta.filter(d=>d.value!==0).sort((a,b)=>Math.abs(b.value)-Math.abs(a.value)).slice(0,5).map(d=>{
+    const button=document.createElement('button'); button.textContent=d.bus+' '+(d.value>0?'+':'')+number(d.value,5);
+    button.onclick=()=>{ $('busSearch').value=d.bus; chooseBus(d.i,{kind:'bus',index:d.i}); $('diagrams').scrollIntoView(); };
+    return button;
+  }));
+  if(max===0) $('largest').textContent='Identical at every bus';
 }
 
 function chooseBus(index, item = null) {
@@ -132,7 +169,7 @@ function chooseBus(index, item = null) {
 let loadSequence = 0;
 async function fetchJson(path) {
   const response = await fetch(path);
-  if (!response.ok) throw Error('HTTP ' + response.status);
+  if (!response.ok) throw Error((await response.json()).detail || 'HTTP ' + response.status);
   return response.json();
 }
 
@@ -144,17 +181,28 @@ async function loadNetwork() {
   $('results').hidden = true;
   $('busy').hidden = false;
   $('busy').textContent = 'Loading saved research data…';
-  for (const control of ['model', 'bus', 'view']) $(control).disabled = true;
-  $('model').replaceChildren();
+  for (const control of savedMode?['bus','view']:['model', 'bus', 'view']) $(control).disabled = true;
+  if (!savedMode) $('model').replaceChildren();
   $('bus').replaceChildren();
   try {
-    const incoming = await fetchJson('/api/research/' + encodeURIComponent(id));
+    const right = $('model').value;
+    const incoming = await fetchJson(savedMode ? '/api/lab/compare?left='+encodeURIComponent(id)+'&right='+encodeURIComponent(right) : '/api/research/' + encodeURIComponent(id));
     if (request !== loadSequence) return;
     data = incoming;
+    if (savedMode) {
+      [leftName,model]=Object.keys(data.models);
+      $('refTitle').textContent=leftName; $('refMap').setAttribute('aria-label', leftName+' network');
+      $('linePanel').hidden=$('runDetails').hidden=$('profiles').hidden=false;
+      $('lineSearch').value='';
+      renderRunMetadata();
+      renderProfile();
+      history.replaceState(null,'','/research?runs=1&left='+id+'&right='+right);
+    } else {
     const models = Object.keys(data.models).filter(name => name !== 'ACOPF');
     if (!models.length) throw Error('This network has no saved frozen models.');
     $('model').replaceChildren(...models.map(name => new Option(name, name)));
     model = $('model').value;
+    }
     const buses = reference().buses;
     $('bus').replaceChildren(...buses.map(b => new Option(b.bus, String(b.index))));
     const initial = buses.find(b => b.bus === data.hotspots?.[0]?.bus) ||
@@ -176,7 +224,7 @@ async function loadNetwork() {
     if (request === loadSequence) {
       data = null;
       $('results').hidden = true;
-      for (const control of ['model', 'bus', 'view']) $(control).disabled = true;
+      for (const control of savedMode?['bus','view']:['model','bus','view']) $(control).disabled = true;
       $('busy').hidden = false;
       $('busy').textContent = 'Could not load this research network. ' + error.message;
     }
@@ -184,7 +232,7 @@ async function loadNetwork() {
 }
 
 $('dataset').onchange = loadNetwork;
-$('model').onchange = () => { model = $('model').value; renderComparison(); };
+$('model').onchange = savedMode ? loadNetwork : () => { model = $('model').value; renderComparison(); };
 $('bus').onchange = () => {
   const index = Number($('bus').value);
   $('busSearch').value = $('genSearch').value = reference().buses[index].bus;
@@ -192,13 +240,15 @@ $('bus').onchange = () => {
 };
 $('busSearch').oninput = renderBusTable;
 $('genSearch').oninput = renderGenTable;
+$('lineSearch').oninput = renderLineTable;
+$('quantity').onchange = renderProfile;
 $('view').onchange = () => { pinned = null; setCamera(NetworkCamera.reset()); drawMaps(); inspect(null); };
-for (const id of ['busTable', 'genTable']) {
+for (const id of ['busTable', 'genTable', 'lineTable']) {
   $(id).addEventListener('click', event => {
     const button = event.target.closest('button[data-bus]');
     if (!button) return;
     const index = Number(button.dataset.bus);
-    const item = button.hasAttribute('data-generator') ?
+    const item = button.hasAttribute('data-branch') ? {kind:'branch',index:Number(button.dataset.branch)} : button.hasAttribute('data-generator') ?
       {kind: 'generator', index: Number(button.dataset.generator)} : {kind: 'bus', index};
     chooseBus(index, item);
     $('diagrams').scrollIntoView({block: 'start'});
@@ -206,8 +256,41 @@ for (const id of ['busTable', 'genTable']) {
   });
 }
 setupMaps();
+function renderRunMetadata() {
+  $('runMetadata').innerHTML=data.runs.map((r,i)=>{
+    const d=r.details, s=scenarioList.find(x=>x.id===r.scenario);
+    const changes=[];
+    for(let node=s; node; node=scenarioList.find(o=>o.id===node.parent)) changes.unshift({scenario:node.name,edits:node.history});
+    const outcome=d.converged===null?'Frozen prediction':d.converged?'Solver converged':'Solver did not converge';
+    return `<section><h3>Run ${i?'B':'A'} · ${escapeHtml(r.method)}</h3><p>${escapeHtml(r.name)} · ${escapeHtml(d.engine)}<br>
+      ${outcome} · AC check ${d.stats.feasible?'passed':'failed'}<br>Net demand ${number(s.demand.pd)} MW / ${number(s.demand.qd)} MVAr<br>
+      Generation cost ${number(d.stats.generation_cost)} / h · elapsed ${number(d.seconds,2)} s</p>
+      <details><summary>Inputs, edits and execution trace</summary><pre>${escapeHtml(JSON.stringify({changes, ...d},null,2))}</pre></details>
+      <a href="/api/lab/scenarios/${r.scenario}/input" download="case-${r.scenario}.json">Case JSON</a> ·
+      ${r.method==='GridSFM'?`<a href="/api/lab/runs/${r.id}/graph" download="run-${r.id}.pyg.json">Model input graph</a> · `:''}
+      <a href="/api/lab/runs/${r.id}" download="run-${r.id}.json">Output</a></section>`;
+  }).join('');
+}
 (async () => {
   try {
+    if(savedMode){
+      document.title='Saved-run explorer · mygrid';
+      $('pageTitle').textContent='Saved-run explorer';
+      $('modeLink').href='/research'; $('modeLink').textContent='Archived studies';
+      $('leftLabel').textContent='Run A'; $('rightLabel').textContent='Run B';
+      const [all, scenarios]=await Promise.all([fetchJson('/api/lab/runs'),fetchJson('/api/lab/scenarios')]);
+      scenarioList=scenarios;
+      const runs=all.filter(r=>r.status==='saved');
+      if(runs.length<2){$('busy').textContent='Save two runs in the workbench to open a comparison.';return;}
+      for(const id of ['dataset','model']){
+        $(id).replaceChildren(...runs.map(r=>new Option('#'+r.id+' '+r.method+' · '+r.name,r.id)));
+        $(id).disabled=false;
+      }
+      const valid=(key,fallback)=>runs.find(r=>String(r.id)===params.get(key))?.id ?? fallback;
+      $('dataset').value=valid('left',runs[1].id);
+      $('model').value=valid('right',runs[0].id);
+      await loadNetwork();return;
+    }
     const cases = await fetchJson('/api/research/cases');
     if (!cases.length) {
       $('busy').textContent = 'Research cases are not installed. Follow the research data setup in README.md.';

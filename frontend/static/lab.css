@@ -1,0 +1,29 @@
+body {background: #101a20;}
+header, main {max-width: 1280px;}
+header {border-bottom: 1px solid var(--line); margin-bottom: 27px; flex-wrap: wrap;}
+header nav,.toolbar,.links {display: flex; flex-wrap: wrap; align-items: end; gap: 12px;}
+.brand {color: var(--ink); text-decoration: none; font-size: 23px; font-weight: 750; letter-spacing: -.06em;}
+main > .section-head {margin-bottom: 19px;}
+h1 {font-size: clamp(25px, 3.5vw, 38px);}
+h2 {font-size: 19px;}
+.toolbar button, .primary {min-height: 38px;}
+.primary, #demo {background:#a2e3cb; color:#102920; border-color:#a2e3cb; font-weight:650;}
+.toolbar label:not(.file) {min-width:min(100%,240px);}
+input:not([type=file]) {display:block; color:var(--ink); border:1px solid #506271; border-radius:5px; background:#14202a; padding:8px; margin:5px 0 0; width:100%;}
+input[type=file] {display:block; max-width:235px;}
+button:disabled {opacity:.55; cursor:default;}
+.metrics {display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-top:20px;}
+.metrics div,.draft {background:#122029; border:1px solid var(--line); border-radius:7px; padding:14px;}
+.metrics strong,.metrics small {display:block;}
+.metrics strong {font-size:20px; color:var(--green); font-variant-numeric:tabular-nums;}
+.metrics small, .muted {color:var(--soft);}
+.edit-layout {display:grid; grid-template-columns:minmax(0,1.55fr) minmax(230px,1fr); gap:20px;}
+.draft label,.draft button {margin-top:10px;}
+#matches {display:flex; flex-wrap:wrap; gap:6px; margin-block:10px;}
+#matches p {width:100%; margin:0;}
+.field-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:8px; margin:12px 0;}
+details {margin:12px 0;} summary {cursor:pointer; overflow-wrap:anywhere;} pre {white-space:pre-wrap; overflow-wrap:anywhere; max-height:30rem; overflow:auto; font-size:12px;}
+#status:empty,#progress:empty,.metrics:empty {display:none;}
+#status {color:var(--amber); background:#29251d; border-radius:6px; padding:10px;}
+#history details {border-bottom:1px solid var(--line); padding-bottom:8px;}
+@media(max-width:720px){.edit-layout{grid-template-columns:1fr;} .toolbar label {width:100%;} header nav {gap:8px;} }

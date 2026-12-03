@@ -1,0 +1,75 @@
+"""Exercise the ordinary browser workflow against an isolated server and real engines."""
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(os.getenv("MYGRID_BROWSER_TEST") != "1", reason="Optional Chromium acceptance test")
+
+
+def test_workbench_browser(tmp_path):
+    from playwright.sync_api import expect, sync_playwright
+
+    root = Path(__file__).resolve().parents[1]
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "main:app", "--app-dir", "backend",
+                               "--port", str(port)], cwd=root, env={**os.environ, "MYGRID_DATA_DIR": str(tmp_path)})
+    try:
+        for _ in range(150):
+            try:
+                with urllib.request.urlopen(base + "/api/lab/fields", timeout=1):
+                    break
+            except OSError:
+                if server.poll() is not None:
+                    pytest.fail("Workbench server exited")
+                time.sleep(.5)
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.goto(base + "/lab")
+            page.locator("#demo").click()
+            expect(page.locator("#metrics")).to_contain_text("47,051.7")
+            page.get_by_role("button", name="Run ACOPF", exact=True).click()
+            expect(page.locator("#progress")).to_contain_text("Saved #1", timeout=240000)
+            page.locator("#search").fill("tie:2")
+            page.locator("#matches button").click()
+            expect(page.get_by_label("Rate A (MVA)", exact=True)).to_have_value("600")
+            page.locator("#ten").click()
+            expect(page.locator("#preview")).to_contain_text("51,756.87")
+            page.locator("#save").click()
+            expect(page.locator("#metrics")).to_contain_text("51,756.87")
+            page.get_by_role("button", name="Run GridSFM", exact=True).click()
+            expect(page.locator("#progress")).to_contain_text("Saved #2", timeout=240000)
+            page.get_by_role("link", name="Compare any two").click()
+            expect(page.locator("#results")).to_be_visible(timeout=60000)
+            expect(page.locator("#refTitle")).to_contain_text("ACOPF")
+            expect(page.locator("#modelTitle")).to_contain_text("GridSFM")
+            page.locator("#quantity").select_option("pd")
+            expect(page.locator("#largest button").first).to_contain_text("138")
+            page.locator("#busSearch").fill("A:138")
+            row = page.locator("#busTable tbody tr")
+            expect(row).to_have_count(1)
+            expect(row).to_contain_text("1,019.200")
+            expect(row).to_contain_text("1,121.120")
+            page.locator("#genSearch").fill("G1")
+            expect(page.locator("#genTable tbody tr")).to_have_count(1)
+            page.locator("#lineSearch").fill("tie:2")
+            page.locator("#lineTable button").click()
+            expect(page.locator("#refInspect")).to_contain_text("Branch #824")
+            page.reload()
+            expect(page.locator("#refTitle")).to_contain_text("#1", timeout=60000)
+            assert errors == []
+            browser.close()
+    finally:
+        server.terminate()
+        server.wait(timeout=30)

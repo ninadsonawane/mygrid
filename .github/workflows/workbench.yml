@@ -24,4 +24,6 @@ jobs:
             backend/lab_model.py
       - run: python workbench.py setup
       - run: python workbench.py test
+        env:
+          MYGRID_BROWSER_TEST: "1"
       - run: node --test tests/test_camera.cjs

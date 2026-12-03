@@ -59,6 +59,11 @@ select, input[type=search] { width: 100%; padding: 8px; display: block; margin-t
 td.limit, dd.limit { background: #4e3034; }
 .inspector { margin-top: 9px; background: #12202b; border-left: 2px solid var(--blue); padding: 10px; border-radius: 3px; }
 .inspector strong { overflow-wrap: anywhere; }
+#runMetadata pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25rem; overflow: auto; font-size: 12px; }
+#runMetadata details { margin-bottom: 8px; }
+#runMetadata summary { cursor: pointer; }
+#profile { width: 100%; height: 135px; margin: 12px 0; background: #12202b; border: 1px solid var(--line); }
+#largest { display: flex; flex-wrap: wrap; gap: 6px; }
 .inspector dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 120px),1fr)); gap: 8px 12px; margin: 9px 0 0; }
 .inspector dt { color: var(--soft); font-size: 11px; }
 .inspector dd { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }

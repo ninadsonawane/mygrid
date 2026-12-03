@@ -2,6 +2,8 @@ import os
 import pytest
 
 from lab_case import demo
+from gridsfm_convert import canonical_hash
+from lab_solve import write_matpower
 
 
 def test_equipment_edits_and_duplicate_import(client):
@@ -26,6 +28,20 @@ def test_equipment_edits_and_duplicate_import(client):
     assert len(client.get("/api/lab/scenarios").json()) == 2
 
 
+def test_matpower_import_preserves_rows(client, tmp_path):
+    case = demo()
+    case["bus"][0][2] *= 1.1
+    path = tmp_path / "scenario.m"
+    write_matpower(case, path)
+    result = client.post("/api/lab/import", files={"file": ("case.m", path.read_bytes())})
+    result.raise_for_status()
+    imported = client.get(f"/api/lab/scenarios/{result.json()['id']}/input").json()
+    for key in ("branch","bus","gen","gencost","bus_ids","gen_ids","branch_ids"):
+        assert imported[key] == case[key]
+    malformed = path.read_bytes() + b"mpc.extra = 1;"
+    assert client.post("/api/lab/import", files={"file": ("case.m",malformed)}).status_code == 422
+
+
 @pytest.mark.skipif(os.getenv("MYGRID_TEST_INFERENCE") != "1", reason="Requires installed GridSFM checkpoint")
 def test_six_real_runs(client):
     base = client.post("/api/lab/demo").json()
@@ -46,6 +62,10 @@ def test_six_real_runs(client):
     assert runs[1]["details"]["converged"] and runs[1]["details"]["stats"]["feasible"]
     assert runs[2]["details"]["stats"]["max_q"] == pytest.approx(9376.45, rel=.001)
     assert runs[2]["details"]["graph_sha256"] != runs[5]["details"]["graph_sha256"]
+    for r in (runs[2], runs[5]):
+        graph = client.get(f"/api/lab/runs/{r['id']}/graph").json()
+        assert canonical_hash(graph) == r["details"]["graph_sha256"]
+        assert "solution" not in graph
     assert runs[2]["state"]["pg_mw"] != runs[5]["state"]["pg_mw"]
     for a, b in [(0, 4), (2, 5), (4, 5)]:
         comparison = client.get("/api/lab/compare", params=dict(left=runs[a]["id"], right=runs[b]["id"])).json()

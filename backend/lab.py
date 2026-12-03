@@ -12,7 +12,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from gridsfm_convert import canonical_hash, convert
-from lab_case import FIELDS, demo, edit, labels, totals, validate
+from lab_case import FIELDS, demo, edit, labels, read_matpower, totals, validate
 from lab_solve import solve
 from research import evaluate
 
@@ -42,6 +42,8 @@ def db():
           id INTEGER PRIMARY KEY, scenario INTEGER NOT NULL REFERENCES scenarios(id),
           method TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP, status TEXT NOT NULL,
           details TEXT NOT NULL, state TEXT);
+        CREATE TABLE IF NOT EXISTS run_graphs (
+          run INTEGER PRIMARY KEY REFERENCES runs(id), graph TEXT NOT NULL);
         """)
         with con:
             yield con
@@ -91,9 +93,9 @@ def import_case(file: UploadFile = File(...)):
     if len(raw) > 4_000_000:
         raise HTTPException(413, "Maximum case size is 4 MB")
     try:
-        case = json.loads(raw)
+        case = read_matpower(raw) if Path(file.filename or "").suffix.lower() == ".m" else json.loads(raw)
         if not isinstance(case, dict) or set(case) - set(demo()):
-            raise ValueError("Choose an unsolved case300x2 MATPOWER JSON with persistent equipment IDs")
+            raise ValueError("Choose an unsolved case300x2 MATPOWER JSON or a numeric .m file in study order")
         validate(case)
         return save_case(case, Path(file.filename or "Imported grid").stem[:100])
     except (ValueError, KeyError, TypeError, IndexError) as exc:
@@ -156,6 +158,7 @@ def run(sid: int, method: Literal["PF", "ACOPF", "GridSFM"]):
     case = get_case(sid)
     start = time.perf_counter()
     trace = []
+    graph = None
     with db() as con:
         rid = con.execute("INSERT INTO runs(scenario,method,status,details) VALUES(?,?,'running','{}')",
                           (sid, method)).lastrowid
@@ -168,6 +171,7 @@ def run(sid: int, method: Literal["PF", "ACOPF", "GridSFM"]):
     try:
         result = solve(case, method, phase)
         state = result.pop("state")
+        graph = result.pop("graph", None)
         phase("Check original AC equations and equipment limits")
         stats = evaluate(case, state, labels(case))["stats"]
         stats["generation_cost"] = sum(
@@ -179,6 +183,8 @@ def run(sid: int, method: Literal["PF", "ACOPF", "GridSFM"]):
         raw_state, status = None, "failed"
     with db() as con:
         con.execute("UPDATE runs SET status=?,details=?,state=? WHERE id=?", (status, details, raw_state, rid))
+        if status == "saved" and graph is not None:
+            con.execute("INSERT INTO run_graphs VALUES(?,?)", (rid, encode(graph)))
     return run_record(rid)
 
 
@@ -192,6 +198,21 @@ def run_record(rid: int):
     result = run_info(row)
     result["state"] = json.loads(row["state"]) if row["state"] else None
     return result
+
+
+@router.get("/runs/{rid}/graph")
+def run_graph(rid: int):
+    with db() as con:
+        row = con.execute("SELECT graph FROM run_graphs WHERE run=?", (rid,)).fetchone()
+    if row:
+        return json.loads(row["graph"])
+    # Earlier runs recorded the graph hash. Serve a reconstruction only after verification.
+    r = run_record(rid)
+    if r["status"] == "saved" and r["method"] == "GridSFM":
+        graph = convert(get_case(r["scenario"]))
+        if canonical_hash(graph) == r["details"].get("graph_sha256"):
+            return graph
+    raise HTTPException(404, "No verified model input graph for this run")
 
 
 @lru_cache(maxsize=1)

@@ -40,7 +40,7 @@ def solve(case, method, phase):
             if proc.returncode:
                 raise ValueError("GridSFM worker failed. " + proc.stderr.strip()[-1000:])
             result = json.loads(output_path.read_bytes())
-            result.update(graph_sha256=canonical_hash(graph), converged=None)
+            result.update(graph_sha256=canonical_hash(graph), graph=graph, converged=None)
             return result
 
         phase("Build VeraGrid circuit from scenario matrices")
