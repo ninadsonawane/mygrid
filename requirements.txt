@@ -1,4 +1,4 @@
-# Runtime dependencies for the mygrid API (Python >= 3.10).
+# Runtime dependencies for the mygrid API (use Python 3.11).
 # CI installs this file on Python 3.11, then pytest and httpx.
 #
 # VeraGridEngine is pinned to 6.4.6, the last 6.4 release on PyPI. The

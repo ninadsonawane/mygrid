@@ -1,109 +1,73 @@
 # mygrid
 
-A minimal web app for **AC Power Flow (ACPF)** and **AC Optimal Power Flow (ACOPF)**, built on top of the [VeraGridEngine](https://github.com/SanPen/VeraGrid) so we don't have to reimplement any power-system numerics.
+mygrid runs AC power flow and AC optimal power flow with VeraGridEngine. The research explorer compares archived ACOPF solutions with frozen model predictions on the same network.
 
-Live MVP target for Seiole Labs — web UI that uploads a grid, runs a chosen simulation, and shows the results as tables.
+## Start on another computer
 
-## Tech stack
-
-```
-┌────────────────────────────────────────────┐
-│ frontend/  (vanilla HTML/JS, no build step)│
-└────────────────────────────────────────────┘
-                │  fetch /api/*
-┌────────────────────────────────────────────┐
-│ backend/main.py  (FastAPI + uvicorn)       │
-│   endpoints: upload, list, summarize,      │
-│   simulate (PF / ACOPF)                    │
-└────────────────────────────────────────────┘
-                │
-┌────────────────────────────────────────────┐
-│ backend/engine_wrapper.py                 │
-│   → VeraGridEngine (reused as-is)         │
-│     open_file / PowerFlowDriver /         │
-│     OptimalPowerFlowDriver                │
-└────────────────────────────────────────────┘
-```
-
-- **Computation:** `VeraGridEngine` (numba/sci-py) — reused unchanged.
-- **API:** FastAPI (Pydantic request models, JSON responses).
-- **Storage:** grids kept in memory + persisted to `data/` as `.veragrid` files (no DB for the MVP).
-- **Frontend:** single `index.html` with vanilla JS. No React/build step.
-
-## What it does (MVP scope)
-
-Only two simulations are exposed, exactly as required:
-
-| Endpoint | Simulation |
-|----------|-----------|
-| `POST /api/simulate` `{"simulation":"power_flow"}` | Newton-Raphson Power Flow (ACPF) |
-| `POST /api/simulate` `{"simulation":"ac_opf"}` | Nonlinear AC Optimal Power Flow (ACOPF) |
-
-Everything else in VeraGridEngine (contingencies, OPF time series, short-circuit, state estimation, ...) is intentionally not wired up yet.
-
-## Project layout
-
-```
-mygrid/
-├── backend/
-│   ├── main.py            # FastAPI app + routes
-│   └── engine_wrapper.py  # thin bridge to VeraGridEngine
-├── frontend/
-│   └── index.html         # single-page UI (served at /)
-├── data/                  # uploaded/persisted .veragrid / .gridcal files
-└── README.md
-```
-
-## Setup & run
-
-Portable macOS steps are in [docs/CODEBASE_GUIDE.md](docs/CODEBASE_GUIDE.md). `requirements.txt` pins `VeraGridEngine==6.4.6` and `pulp>=3.3,<4` for Python 3.11. VeraGridEngine 6.8+ needs Python 3.12 because it depends on PuLP 4.
-
-The app reuses `VeraGridEngine`, which is already installed in the `myveragrid` venv. FastAPI/uvicorn were added to that same venv.
+Use Git and Python 3.11. The web app runs from this repo with packages from PyPI. Node.js 20+ is optional for the camera checks.
 
 ```bash
-# from this project root
-cd /Users/ninadsonawane/localdev/mygrid/backend
-
-# start the server (uses the myveragrid venv which has VeraGridEngine + FastAPI)
-/Users/ninadsonawane/localdev/myveragrid/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
+git clone https://github.com/ninadsonawane/mygrid.git
+cd mygrid
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-Then open http://127.0.0.1:8000/ — upload a `.veragrid`/`.gridcal` file, pick a simulation, and view the tables.
+On Windows, use `py -3.11 -m venv .venv`, then activate with `.venv\Scripts\Activate.ps1` in PowerShell. For an existing checkout, pull with `git pull --ff-only`, then rerun the install command and restart the server.
 
-## API reference
+Open [the solver sandbox](http://127.0.0.1:8000/) and upload a `.veragrid` or `.gridcal` file. For a quick power flow example, run the following from the repository root before starting the server. This builds the existing 3-bus test fixture.
 
-```
-GET    /api/grids                       list loaded grid names
-POST   /api/grids/upload                multipart upload of .gridcal/.veragrid/.zip/.json
-GET    /api/grids/{name}                summary (buses, loads, gens, lines)
-GET    /api/grids/{name}/layout         bus positions + topology for SVG diagram
-DELETE /api/grids/{name}                remove a loaded grid
-POST   /api/simulate                    run a simulation
+```bash
+python -c "import runpy; from pathlib import Path; case = runpy.run_path('tests/nptel_case.py'); out = Path('data/NPTEL_3Bus_NR.veragrid'); out.parent.mkdir(exist_ok=True); out.write_bytes(case['nptel_veragrid_bytes']())"
 ```
 
-`GET /api/grids/{name}/layout?layout=spring` returns bus `{x,y}` positions
-(networkx layout, same family as the VeraGrid desktop GUI), edges, generators
-and loads — the frontend draws an interactive **SVG one-line diagram**. Layout
-options: `spring`, `power_system`, `circular`, `kamada`, `spectral`. After a
-simulation, bus nodes are colored by voltage (green = in 0.95–1.05 pu, red =
-out of range).
+## Restore the exact case300 research data
 
+Use the same `data/` directory for the engine grids and archived snapshots. Choose either method before starting the server:
 
-`POST /api/simulate` body:
+1. **Copy your prepared data.** On the original computer, from mygrid's root, create a portable archive:
 
-```json
-{
-  "grid": "NPTEL_3Bus_NR",
-  "simulation": "ac_opf",        // "power_flow" | "ac_opf"
-  "max_iter": 20,
-  "tolerance": 1e-6
-}
+   ```bash
+   tar -czf mygrid-research-data.tar.gz data/Research_case300.veragrid data/Research_case300x2.veragrid data/research/index.json data/research/case300.json data/research/case300x2.json
+   ```
+
+   Transfer the archive privately to the new computer, then extract it from the new clone's root:
+
+   ```bash
+   tar -xzf /path/to/mygrid-research-data.tar.gz
+   ```
+
+2. **Rebuild from your archived study workspace.** Use a complete local copy that contains the saved inputs and states, including generated study files. The script prints the missing paths if the archive is incomplete.
+
+   ```bash
+   python scripts/prepare_research.py --study-root /path/to/GridSFM-study
+   ```
+
+With either method, open [the research explorer](http://127.0.0.1:8000/research). Single-copy case300 includes saved ACOPF and frozen V1. Case300×2 includes saved ACOPF and frozen V1, V2 and GENCO, with both 600 MVA parallel ties. GitHub carries the application code. The archived research snapshots are distributed by private transfer and ignored by Git. `MYGRID_DATA_DIR` optionally selects a different data root for the server and preparation script.
+
+To add a saved prediction, supply `vm` in pu, `va_deg` in degrees, `pg_mw`, and `qg_mvar` in original MATPOWER row order. Restart the server after preparation or import to reload the snapshot cache.
+
+```bash
+python scripts/prepare_research.py --prediction case300 "My model" /path/to/state.json
 ```
 
-Interactive docs at `http://127.0.0.1:8000/docs`.
+VeraGrid desktop can open either prepared `.veragrid` file. In the desktop Scripting tab, `scripts/open_research_grid.py` opens a file chooser for these files.
 
-## Notes
+## Use the current explorer
 
-- **ACOPF convergence depends on the grid.** If the uploaded grid has infeasible limits (e.g. generator Qmax too tight, branch rate = 0), ACOPF reports `converged: false`. That's correct behavior — it reflects the data, not the app. Try `case14.gridcal` if you want a reliably-converging ACOPF.
-- ACOPF results key for the frontend: `generator_power`, `generator_reactive_power`, `generator_names`, `bus_shadow_prices`.
-- PF results key: `voltage`, `Sbus`, `Sf`, `St`, `loading`, `gen_p`, `gen_q`, plus `gen_names`/`branch_names`/`bus_names`.
+Both diagrams share zoom, pan and bus selection. Use the wheel or +/− to zoom, drag to pan, and **Fit network** to reset. **Expand diagrams** fills the browser page. The label control shows more detail as space allows. Click a device or branch to pin its values for both stages. Generator/load voltage and angle come from the connected terminal bus. Red marks a limit violation. Amber marks P/Q imbalance. Unrated branches have no thermal loading limit.
+
+The comparison uses saved ACOPF reference states. The sandbox runs new VeraGrid simulations. API docs are at [localhost `/docs`](http://127.0.0.1:8000/docs). See the [codebase guide](docs/CODEBASE_GUIDE.md) for the original sandbox architecture.
+
+## Validate and continue
+
+```bash
+python -m pip install pytest httpx
+python -m pytest
+node --test tests/test_camera.cjs
+```
+
+The archived-data checks run when the exact datasets are restored. The sandbox API and empty-data checks run on a fresh clone. For the next UI pass, give [NEXT_STEPS.md](NEXT_STEPS.md) to GPT-6.2 Astra.

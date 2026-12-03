@@ -232,8 +232,8 @@ def grid_layout(circuit, layout: str = "spring", scale: float = 400.0) -> dict:
         G.add_node(b.name)
     for ln in circuit.get_lines():
         G.add_edge(ln.bus_from.name, ln.bus_to.name)
-        for t in circuit.get_transformers2w():
-            G.add_edge(t.bus_from.name, t.bus_to.name)
+    for t in circuit.get_transformers2w():
+        G.add_edge(t.bus_from.name, t.bus_to.name)
 
     if layout == "circular":
         pos = nx.circular_layout(G)

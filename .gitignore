@@ -8,6 +8,8 @@ venv/
 data/*.veragrid
 data/*.gridcal
 data/_upload_*
+data/research/
+mygrid-research-data.tar.gz
 
 # OS
 .DS_Store

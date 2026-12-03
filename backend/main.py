@@ -48,6 +48,43 @@ VALID_EXTENSIONS = {".gridcal", ".veragrid", ".zip", ".json"}
 GRIDS: Dict[str, object] = {}
 
 
+@app.on_event("startup")
+def restore_saved_grids():
+    # Preserve the user's current examples as well as the prepared research grids.
+    for path in sorted(DATA_DIR.glob("*.veragrid")):
+        if not path.name.startswith("_upload_"):
+            GRIDS[path.stem] = load_grid_file(str(path))
+
+
+@app.get("/research")
+def research_page():
+    return FileResponse(FRONTEND_DIR / "research.html")
+
+
+@app.get("/api/research/cases")
+def research_cases():
+    from research import datasets
+    return datasets()
+
+
+@app.get("/api/research/{case_id}")
+def research_snapshot(case_id: str):
+    from research import snapshot
+    try:
+        return snapshot(case_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown research case")
+
+
+@app.get("/api/research/{case_id}/grid")
+def research_grid_file(case_id: str):
+    from research import datasets
+    record = next((r for r in datasets() if r['id'] == case_id), None)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Unknown research case")
+    return FileResponse(DATA_DIR / (record['grid'] + '.veragrid'), filename=record['grid'] + '.veragrid')
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
