@@ -96,7 +96,50 @@ def totals(case):
                 loads=sum(bool(b[2] or b[3]) for b in case["bus"]))
 
 
-def edit(case, scale, changes):
+def apply_rule(case, rule):
+    kind, field = rule.kind, rule.field
+    if field == "Pd and Qd" and kind == "load" and rule.operation == "percent":
+        columns = [2, 3]
+    elif field in FIELDS[kind]:
+        columns = [FIELDS[kind][field]]
+    else:
+        raise ValueError(f"Unknown {kind} field or operation: {field}")
+    if rule.operation == "percent" and rule.value < -100:
+        raise ValueError("Use a percentage of −100 or greater")
+    bus_rows = case["bus"]
+    bus_names = labels(case)
+    selected = {row[0] for row in bus_rows}
+    if rule.area is not None:
+        selected = {row[0] for row in bus_rows if row[6] == rule.area}
+    if rule.buses is not None:
+        lookup = {label.casefold(): row[0] for label, row in zip(bus_names, bus_rows)}
+        lookup.update({key.casefold(): row[0] for key, row in zip(case["bus_ids"], bus_rows)})
+        unknown = [bus for bus in rule.buses if bus.strip().casefold() not in lookup]
+        if unknown:
+            raise ValueError("Unknown bus ID: " + ", ".join(unknown[:5]))
+        selected &= {lookup[bus.strip().casefold()] for bus in rule.buses}
+
+    matched = changed = 0
+    terminals = case["gen"] if kind == "cost" else case[MATRIX[kind]]
+    for i, source in enumerate(terminals):
+        if source[0] not in selected or (kind == "branch" and source[1] not in selected):
+            continue
+        if kind == "load" and not (source[2] or source[3]):
+            continue
+        matched += 1
+        row = case[MATRIX[kind]][i]
+        for col in columns:
+            value = rule.value if rule.operation == "set" else row[col] * (1 + rule.value / 100)
+            if not math.isfinite(value):
+                raise ValueError("Edit produced a nonfinite value")
+            changed += row[col] != value
+            row[col] = value
+    if not matched:
+        raise ValueError(f"No {kind} equipment matches this selection")
+    return dict(action="Group edit", **rule.model_dump(exclude_none=True), matched=matched, changed_fields=changed)
+
+
+def edit(case, scale, changes, rules=()):
     log = []
     if scale is not None and scale != 1:
         if not math.isfinite(scale) or scale < 0:
@@ -106,6 +149,8 @@ def edit(case, scale, changes):
             bus[2] *= scale
             bus[3] *= scale
         log.append(dict(action="Scale signed Pd and Qd", factor=scale, before=before, after=totals(case)))
+    for rule in rules:
+        log.append(apply_rule(case, rule))
     for item in changes:
         kind, field, eid, value = item.kind, item.field, item.equipment, item.value
         if field not in FIELDS.get(kind, {}) or eid not in case[IDS[kind]]:
@@ -119,3 +164,15 @@ def edit(case, scale, changes):
         raise ValueError("Select a change before saving a scenario")
     validate(case)
     return log
+
+
+def differences(before, after):
+    """Report final cell changes, including the net effect of overlapping edits."""
+    result = []
+    for kind, fields in FIELDS.items():
+        key = MATRIX[kind]
+        for eid, old, new in zip(before[IDS[kind]], before[key], after[key]):
+            for field, col in fields.items():
+                if old[col] != new[col]:
+                    result.append(dict(kind=kind, equipment=eid, field=field, before=old[col], after=new[col]))
+    return result

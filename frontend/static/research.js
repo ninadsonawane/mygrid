@@ -49,6 +49,92 @@ function pair(x, y, key, digits = 3, style = () => '') {
 function interval(lo, hi) { return `${number(lo)} … ${number(hi)}`; }
 
 const maxSearchRows = 8;
+const rankMetrics = {
+  bus: {vm:'Vm (pu)', va:'Angle (°)', pg:'Pg (MW)', qg:'Qg (MVAr)', p_residual:'Signed rP (MW)', q_residual:'Signed rQ (MVAr)', pd:'Demand P (MW)', qd:'Demand Q (MVAr)', vmin:'Vmin (pu)', vmax:'Vmax (pu)'},
+  gen: {pg:'Pg (MW)', qg:'Qg (MVAr)', vm:'Terminal V (pu)', va:'Terminal angle (°)', p_excess:'P excess (MW)', q_excess:'Q excess (MVAr)', p_up:'P headroom ↑ (MW)', p_down:'P headroom ↓ (MW)', q_up:'Q headroom ↑ (MVAr)', q_down:'Q headroom ↓ (MVAr)', pmin:'Pmin (MW)', pmax:'Pmax (MW)', qmin:'Qmin (MVAr)', qmax:'Qmax (MVAr)'},
+  line: {pf:'From P (MW)', qf:'From Q (MVAr)', pt:'To P (MW)', qt:'To Q (MVAr)', thermal_excess:'Thermal excess (MVA)', rate:'Rate A (MVA)'}
+};
+const rankedLabels = new Map();
+
+function setupRank(prefix, render) {
+  const bar = $(prefix+'Search').closest('.lookup');
+  function select(suffix, title, choices) {
+    const label = document.createElement('label');
+    label.textContent = title;
+    label.className = 'rank-control';
+    const input = document.createElement('select');
+    input.id = prefix+suffix;
+    input.replaceChildren(...choices.map(([value, text]) => new Option(text, value)));
+    label.append(input);
+    bar.insertBefore(label, $(prefix+'Count'));
+    input.onchange = update;
+    return input;
+  }
+  const order = select('Order','Show', [['search','Search matches'],['extremes','Minimum and maximum'],['low','Lowest 8'],['high','Highest 8']]);
+  const metric = select('Metric','Rank by', Object.entries(rankMetrics[prefix]));
+  const side = select('Side','Values', [['a',savedMode?'Run A':'ACOPF'],['b',savedMode?'Run B':'Selected model'],['delta','Signed B − A'],['abs','Absolute |B − A|']]);
+  side.value = 'b';
+  function update() {
+    metric.parentElement.hidden = side.parentElement.hidden = order.value === 'search';
+    if (data) render();
+  }
+  update();
+}
+
+function metricValue(prefix, key, row, state) {
+  if (prefix === 'gen') {
+    if (key === 'vm' || key === 'va') return state.buses[row.bus_index][key];
+    if (key === 'p_up') return row.pmax - row.pg;
+    if (key === 'p_down') return row.pg - row.pmin;
+  }
+  return row[key];
+}
+
+function rankedRows(prefix, matches) {
+  const key = $(prefix+'Metric').value, side = $(prefix+'Side').value, order = $(prefix+'Order').value;
+  const collection = {bus:'buses', gen:'generators', line:'branches'}[prefix];
+  const a = reference(), b = prediction();
+  const ranked = [];
+  for (const row of matches) {
+    const left = a[collection][prefix === 'bus' ? row.index : row.row-1];
+    const x = metricValue(prefix,key,left,a), y = metricValue(prefix,key,row,b);
+    let value;
+    if (side === 'a') value = x;
+    else if (side === 'b') value = y;
+    else if (Number.isFinite(x) && Number.isFinite(y)) value = side === 'delta' ? y-x : Math.abs(y-x);
+    if (Number.isFinite(value)) ranked.push({row,value});
+  }
+  ranked.sort((l,r) => order === 'high' ? r.value-l.value : l.value-r.value);
+  const status = $(prefix+'Count'), n = ranked.length;
+  if (!n) {
+    status.textContent = matches.length ? 'No numeric values for this selection.' : 'No matches.';
+    $(prefix+'Table').replaceChildren();
+    return [];
+  }
+  const selected = order === 'extremes' ? [ranked[0]] : ranked.slice(0,maxSearchRows);
+  if (order === 'extremes' && ranked[0].value !== ranked[n-1].value) {
+    selected.push(ranked.find(e => e.value === ranked[n-1].value));
+  }
+  const skipped = matches.length-n;
+  status.textContent = `Ranked ${n} of ${matches.length} matches${skipped ? ' · '+skipped+' without a numeric value' : ''}`;
+  const captions = new Map();
+  for (const {row,value} of selected) {
+    let caption = rankMetrics[prefix][key];
+    if (order === 'extremes') {
+      const tied = ranked.filter(e=>e.value===value).length;
+      caption = selected.length === 1 ? 'Min = max' : value === ranked[0].value ? 'Min' : 'Max';
+      if (tied > 1) caption += ' ('+tied+' tied)';
+    }
+    captions.set(row, caption+' · '+Number(value.toPrecision(7)).toLocaleString('en-US',{maximumSignificantDigits:7}));
+  }
+  rankedLabels.set(prefix,captions);
+  return selected.map(e=>e.row);
+}
+
+function rankLabel(prefix,row) {
+  const label = rankedLabels.get(prefix)?.get(row);
+  return label ? '<small class="rank-value">'+escapeHtml(label)+'</small>' : '';
+}
 
 function lookupRows(prefix, records, identifiers, compare) {
   const query = $(prefix + 'Search').value.trim().toLowerCase();
@@ -63,6 +149,8 @@ function lookupRows(prefix, records, identifiers, compare) {
   // An exact ID such as G1 should resolve directly even when G10 and G11 exist.
   // Keep every exact terminal-bus match since several units can share that bus.
   const matches = exact.length ? exact : partial;
+  rankedLabels.delete(prefix);
+  if ($(prefix+'Order').value !== 'search') return rankedRows(prefix, query ? matches : records);
   if (compare) matches.sort(compare);
   let status = '';
   if (query) {
@@ -81,7 +169,7 @@ function renderBusTable() {
   if (!buses.length) return;
   const busRows = buses.map(y => {
     const x = a.buses[y.index];
-    return `<tr class="${y.index === active ? 'active' : ''}"><th scope="row"><button data-bus="${y.index}">${escapeHtml(y.bus)}</button></th>
+    return `<tr class="${y.index === active ? 'active' : ''}"><th scope="row"><button data-bus="${y.index}">${escapeHtml(y.bus)}</button>${rankLabel('bus',y)}</th>
       ${pair(x, y, 'vm', 5, v => limit(v.v_bad))}${pair(x, y, 'va')}${pair(x, y, 'pg')}${pair(x, y, 'qg')}
       ${pair(x, y, 'p_residual', 3, v => outsideBalance(v.p_residual))}${pair(x, y, 'q_residual', 3, v => outsideBalance(v.q_residual))}
       ${savedMode ? ['pd','qd','vmin','vmax'].map(k=>pair(x,y,k)).join('') : `<td>${number(y.pd)}</td><td>${number(y.qd)}</td><td>${interval(y.vmin, y.vmax)}</td>`}</tr>`;
@@ -103,7 +191,7 @@ function renderGenTable() {
     const headroom = g => ({pUp: g.pmax - g.pg, pDown: g.pg - g.pmin, qUp: g.q_up, qDown: g.q_down});
     const hA = headroom(x), hB = headroom(y);
     const margins = ['pUp', 'pDown', 'qUp', 'qDown'].map(k => pair(hA, hB, k, 3, v => limit(v[k] < -.001))).join('');
-    return `<tr><th scope="row"><button data-bus="${y.bus_index}" data-generator="${y.row - 1}">G${y.row} / ${escapeHtml(y.bus)}</button></th>
+    return `<tr><th scope="row"><button data-bus="${y.bus_index}" data-generator="${y.row - 1}">G${y.row} / ${escapeHtml(y.bus)}</button>${rankLabel('gen',y)}</th>
       ${pair(x, y, 'pg', 3, g => limit(g.p_bad))}${pair(x, y, 'qg', 3, g => limit(g.q_bad))}
       ${pair(terminalA, terminalB, 'vm', 5, v => limit(v.v_bad))}${pair(terminalA, terminalB, 'va')}
       ${pair(x, y, 'p_excess', 3, g => limit(g.p_bad))}${pair(x, y, 'q_excess', 3, g => limit(g.q_bad))}
@@ -122,7 +210,7 @@ function renderLineTable() {
   const keys=['pf','qf','pt','qt','thermal_excess'];
   const rows=matches.map(y=>{
     const x=reference().branches[y.row-1];
-    return `<tr><th scope="row"><button data-bus="${y.f}" data-branch="${y.row-1}">${escapeHtml(y.equipment)} · ${escapeHtml(y.from_bus)} → ${escapeHtml(y.to_bus)}</button></th>
+    return `<tr><th scope="row"><button data-bus="${y.f}" data-branch="${y.row-1}">${escapeHtml(y.equipment)} · ${escapeHtml(y.from_bus)} → ${escapeHtml(y.to_bus)}</button>${rankLabel('line',y)}</th>
       ${keys.map(k=>pair(x,y,k)).join('')}<td>${x.rate===null?'Unrated':number(x.rate)}</td><td>${y.rate===null?'Unrated':number(y.rate)}</td></tr>`;
   });
   comparisonTable('lineTable','Branch',['From P (MW)','From Q (MVAr)','To P (MW)','To Q (MVAr)','Thermal excess (MVA)','Rate A (MVA)'],[],rows);
@@ -256,6 +344,9 @@ for (const id of ['busTable', 'genTable', 'lineTable']) {
   });
 }
 setupMaps();
+setupRank('bus', renderBusTable);
+setupRank('gen', renderGenTable);
+setupRank('line', renderLineTable);
 function renderRunMetadata() {
   $('runMetadata').innerHTML=data.runs.map((r,i)=>{
     const d=r.details, s=scenarioList.find(x=>x.id===r.scenario);

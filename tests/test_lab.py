@@ -1,9 +1,70 @@
 import os
+import sys
 import pytest
 
 from lab_case import demo
 from gridsfm_convert import canonical_hash
 from lab_solve import write_matpower
+
+
+def test_scoped_preview_save_and_python_export(client, monkeypatch):
+    parent = client.post("/api/lab/demo").json()
+    path = f"/api/lab/scenarios/{parent['id']}"
+    rules = [
+        dict(kind="load", field="Pd (MW)", operation="percent", value=10, area=1),
+        dict(kind="load", field="Qd (MVAr)", operation="percent", value=-5, buses=["A:138", "b:138"]),
+        dict(kind="bus", field="Vmax (pu)", operation="set", value=1.03, buses=["A:138"]),
+        dict(kind="gen", field="Pmax (MW)", operation="percent", value=-10, buses=["A:8"]),
+        dict(kind="branch", field="Rate A (MVA)", operation="set", value=540, buses=["A:231","B:231"]),
+    ]
+    plan = dict(rules=rules, changes=[dict(kind="load", field="Pd (MW)", value=900, equipment="A:bus:138")])
+    preview = client.post(path+"/preview", json=plan)
+    preview.raise_for_status()
+    result = preview.json()
+    assert result["history"][-2]["matched"] == 2
+    assert len(client.get("/api/lab/scenarios").json()) == 1
+    case = demo()
+    edited = client.post(path+"/edit", json=dict(**plan, name="Scoped limits")).json()
+    updated = client.get(f"/api/lab/scenarios/{edited['id']}/input").json()
+    for key, before, after in zip(case["bus_ids"],case["bus"],updated["bus"]):
+        pd = before[2] * (1.1 if before[6] == 1 else 1)
+        assert after[2] == pytest.approx(900 if key == "A:bus:138" else pd)
+        assert after[3] == pytest.approx(before[3] * (.95 if key in ("A:bus:138","B:bus:138") else 1))
+        assert after[11] == (1.03 if key == "A:bus:138" else before[11])
+    assert updated["branch"][-1][5] == updated["branch"][-2][5] == 540
+    assert updated["gen"][0][8] == pytest.approx(case["gen"][0][8]*.9)
+    assert result["demand"] == edited["demand"] and result["history"] == edited["history"]
+    assert client.get(path+"/input").json() == case
+    name = 'A "quoted" study'
+    script = client.post(path+"/script", json=dict(name=name, **plan)).text
+    module = {"__name__": "exported_experiment"}
+    exec(compile(script, "experiment.py", "exec"), module)
+    assert module["INPUT_SHA256"] == parent["digest"] and module["EXPERIMENTS"] == [dict(name=name, **plan)]
+    def local_api(server, suffix, body=None):
+        route = "/api/lab"+suffix
+        r = client.get(route) if body is None else client.post(route,json=body)
+        r.raise_for_status()
+        return r.json()
+    module["api"] = local_api
+    monkeypatch.setattr(sys, "argv", ["experiment.py"])
+    module["main"]()
+    assert len(client.get("/api/lab/scenarios").json()) == 2
+    monkeypatch.setattr(sys, "argv", ["experiment.py", "--save"])
+    module["main"]()
+    assert client.get("/api/lab/scenarios").json()[-1]["digest"] == edited["digest"]
+
+
+@pytest.mark.parametrize("overrides", [
+    {"area": 999}, {"buses":["A:1","A:missing"]}, {"buses":[]}, {"value":-101}, {"area_typo":1},
+    {"kind":"bus","field":"Vmin (pu)","operation":"set","value":2},
+])
+def test_invalid_group_cannot_create_scenario(client, overrides):
+    path = f"/api/lab/scenarios/{client.post('/api/lab/demo').json()['id']}"
+    rule = dict(kind="load", field="Pd (MW)", operation="percent", value=10)
+    rule.update(overrides)
+    assert client.post(path+"/preview", json={"rules":[rule]}).status_code == 422
+    assert client.post(path+"/edit", json={"rules":[rule],"name":"Invalid"}).status_code == 422
+    assert len(client.get("/api/lab/scenarios").json()) == 1
 
 
 def test_equipment_edits_and_duplicate_import(client):

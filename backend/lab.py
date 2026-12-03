@@ -1,18 +1,21 @@
 """Local, versioned case300x2 experiments. SQLite transactions publish complete runs atomically."""
 from contextlib import closing, contextmanager
+from copy import deepcopy
 from functools import lru_cache
 import json
 import os
 from pathlib import Path
+from pprint import pformat
 import sqlite3
 import time
 from typing import Literal
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from gridsfm_convert import canonical_hash, convert
-from lab_case import FIELDS, demo, edit, labels, read_matpower, totals, validate
+from lab_case import FIELDS, demo, differences, edit, labels, read_matpower, totals, validate
 from lab_solve import solve
 from research import evaluate
 
@@ -109,20 +112,66 @@ class Change(BaseModel):
     value: float = Field(allow_inf_nan=False)
 
 
-class Revision(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
+class GroupEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["bus", "gen", "load", "branch", "cost"]
+    field: str
+    operation: Literal["set", "percent"]
+    value: float = Field(allow_inf_nan=False)
+    area: int | None = None
+    buses: list[str] | None = Field(default=None, min_length=1, max_length=600)
+
+
+class EditPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     load_factor: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     changes: list[Change] = Field(default_factory=list, max_length=3000)
+    rules: list[GroupEdit] = Field(default_factory=list, max_length=100)
+
+
+class Revision(EditPlan):
+    name: str = Field(min_length=1, max_length=100)
+
+
+def apply_plan(case, req):
+    before = deepcopy(case)
+    history = edit(case, req.load_factor, req.changes, req.rules)
+    delta = differences(before, case)
+    if not delta:
+        raise ValueError("This draft leaves every field at its saved value")
+    return history, delta
+
+
+@router.post("/scenarios/{sid}/preview")
+def preview_revision(sid: int, req: EditPlan):
+    case = get_case(sid)
+    try:
+        history, delta = apply_plan(case, req)
+        return dict(history=history, changes=delta, demand=totals(case))
+    except (KeyError, ValueError, OverflowError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/scenarios/{sid}/edit")
 def save_revision(sid: int, req: Revision):
     case = get_case(sid)
     try:
-        history = edit(case, req.load_factor, req.changes)
+        history, _ = apply_plan(case, req)
         return save_case(case, req.name.strip() or "Edited grid", sid, history)
     except (KeyError, ValueError, OverflowError) as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/scenarios/{sid}/script", response_class=PlainTextResponse)
+def experiment_script(sid: int, req: Revision, request: Request):
+    case = get_case(sid)
+    plan = req.model_dump(exclude_none=True)
+    template = (Path(__file__).resolve().parents[1] / "scripts" / "experiment.py").read_text(encoding="utf-8")
+    start, tail = template.split("# BEGIN experiment settings\n", 1)
+    _, end = tail.split("# END experiment settings", 1)
+    port = request.url.port or 80
+    settings = f'SERVER = "http://127.0.0.1:{port}"\nPARENT = {sid}\nINPUT_SHA256 = {canonical_hash(case)!r}\n'
+    return start + settings + "EXPERIMENTS = " + pformat([plan], sort_dicts=False) + "\n" + end
 
 
 @router.get("/fields")

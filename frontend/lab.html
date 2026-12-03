@@ -24,11 +24,27 @@
       <div id="matches"></div><div id="device"></div>
     </div><div class="draft">
       <h3>Experiment changes</h3>
-      <label>Change all loads (%)<input type="number" step="any" min="-100" value="0" id="percent"></label>
-      <button id="ten" type="button">Increase all loads by 10%</button>
-      <p id="preview"></p><div id="pending"></div>
+      <form id="ruleForm">
+        <div class="field-grid">
+          <label>Equipment<select id="ruleKind"><option value="load">Loads</option><option value="bus">Buses</option><option value="gen">Generators</option><option value="cost">Generator costs</option><option value="branch">Branches</option></select></label>
+          <label>Field<select id="ruleField"></select></label>
+          <label>Apply to<select id="ruleScope"><option value="all">Whole network</option><option value="area">MATPOWER area</option><option value="buses">Specific buses</option></select></label>
+          <label id="areaLabel" hidden>Area<select id="ruleArea"></select></label>
+          <label id="busesLabel" hidden>Bus IDs<input id="ruleBuses" placeholder="A:138, B:138"></label>
+          <label>Operation<select id="ruleOp"><option value="percent">Change by percent</option><option value="set">Set value</option></select></label>
+          <label><span id="valueLabel">Change (%)</span><input type="number" step="any" min="-100" value="10" id="ruleValue" required></label>
+        </div>
+        <p id="branchScope" class="muted" hidden>Includes branches with both terminals in the selection.</p>
+        <button type="submit">Add group edit</button>
+        <button id="ten" type="button">All loads +10% P and Q</button>
+      </form>
+      <div id="pending"></div><p id="preview" role="status"></p>
+      <details id="diffPanel" hidden><summary id="diffCount">Field changes</summary>
+        <label>Filter changes by ID or field<input type="search" id="diffSearch" placeholder="e.g. A:bus:138"></label><div id="diff" class="scroll"></div>
+      </details>
       <label>New scenario name<input id="name" maxlength="100" placeholder="e.g. case300×2 +10% demand"></label>
       <button class="primary" id="save">Save new scenario</button>
+      <button id="script" type="button">Download draft as Python</button>
     </div></div>
   </section>
   <section class="panel" id="simulate" hidden><h2>Run on saved scenario</h2>
